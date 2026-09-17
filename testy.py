@@ -506,6 +506,38 @@ setTimeout(() => zglos({
   assert "30-50 m" in wynik["daleka"], "opis dalekiej dzialki nie podaje strefy"
 
 
+def test_przegladarka_wyszukiwarka_dzialek():
+  """Wyszukiwarka musi znajdowac dzialke niezaleznie od kolejnosci czlonow.
+
+  Zgloszone jako blad: "32/2 96" nie znajdowalo dzialki 32/2 w obrebie P-96,
+  bo parser zakladal wylacznie kolejnosc "obreb numer". W Krakowie obreb sam
+  jest numerem, wiec obie kolejnosci sa naturalne."""
+  wynik = _w_przegladarce("""
+const wpisz = (tekst) => {
+  const W = okno();          // "new okno().Event(...)" parsuje sie jako
+  const pole = dok().getElementById("szukaj-dzialki");   // (new okno()).Event
+  pole.value = tekst;
+  pole.dispatchEvent(new W.Event("input", { bubbles: true }));
+};
+const pierwszy = () => {
+  const t = dok().querySelector("#wyniki-dzialki .trafienie");
+  return t ? t.textContent.replace(/\s+/g, " ").slice(0, 40) : "BRAK";
+};
+const zebrane = {};
+setTimeout(() => wpisz("32/2 96"), 3000);
+setTimeout(() => { zebrane.numer_obreb = pierwszy(); wpisz("P-96 32/2"); }, 5000);
+setTimeout(() => { zebrane.obreb_numer = pierwszy(); wpisz("126104_9.0096.32/2"); }, 7000);
+setTimeout(() => { zebrane.teryt = pierwszy(); wpisz("Świątniki Górne 1210/1"); }, 9000);
+setTimeout(() => {
+  zebrane.obreb_dwuwyrazowy = pierwszy();
+  zglos(zebrane);
+}, 11000);""", sekundy=40)
+  for forma, oczekiwane in (("numer_obreb", "32/2"), ("obreb_numer", "32/2"),
+                            ("teryt", "32/2"), ("obreb_dwuwyrazowy", "1210/1")):
+    assert wynik[forma].startswith("dz. " + oczekiwane), (
+        "zapytanie w formie '{}' dalo: {}".format(forma, wynik[forma]))
+
+
 def test_przegladarka_tabela_stref():
   """Stopka tabeli stref musi sumowac sie do kolumn ≤200 m z raportu."""
   raport = wiersze_podsumowania()

@@ -204,7 +204,7 @@
 
     <div class="sekcja">
       <h2>Sprawdź działkę</h2>
-      <input id="szukaj-dzialki" type="search" placeholder="np. P-93 305 albo Włosań 117"
+      <input id="szukaj-dzialki" type="search" placeholder="np. 32/2 P-96 albo Włosań 117"
              autocomplete="off" aria-label="Szukaj działki">
       <div id="wyniki-dzialki"></div>
     </div>
@@ -1137,22 +1137,28 @@ async function szukajDzialki(zapytanie) {
   pojemnik.innerHTML = '<p class="info">Szukam…</p>';
   await wczytajIndeksDzialek();
 
-  // Trzy formy zapytania: pelny lub czesciowy TERYT, "obreb numer",
-  // albo sam numer dzialki.
+  // Formy zapytania: pelny lub czesciowy TERYT, obreb z numerem albo sam numer.
+  // Kolejnosci nie narzucamy — "Myślenice 2 107" i "32/2 P-96" znacza to samo
+  // co "107 Myślenice 2" i "P-96 32/2". W Krakowie obreb sam jest numerem
+  // ("P-96"), wiec wymaganie jednej kolejnosci gubiloby polowe zapytan.
   const male = zapytanie.toLowerCase();
   const czesci = male.split(/\s+/);
-  const numer = czesci.length > 1 ? czesci[czesci.length - 1] : null;
-  const obreb = czesci.length > 1 ? czesci.slice(0, -1).join(" ") : null;
+  const rozbicia = czesci.length > 1
+    ? [[czesci[czesci.length - 1], czesci.slice(0, -1).join(" ")],
+       [czesci[0], czesci.slice(1).join(" ")]]
+    : [];
 
   const trafienia = indeksDzialek.dzialki.filter(w => {
     if (male.includes("_") || male.includes(".")) {
       return w[0].toLowerCase().includes(male);
     }
-    if (obreb) {
-      return String(w[2]).toLowerCase() === numer &&
-             String(w[1]).toLowerCase().includes(obreb);
+    const nr = String(w[2]).toLowerCase();
+    const obreb = String(w[1]).toLowerCase();
+    if (rozbicia.length) {
+      return rozbicia.some(([numer, tekst]) =>
+        nr === numer && obreb.includes(tekst));
     }
-    return String(w[2]).toLowerCase() === male;
+    return nr === male;
   }).slice(0, 40);
 
   zdarzenieZbiorcze(trafienia.length ? "wyszukiwanie-dzialki" : "wyszukiwanie-dzialki-bez-wyniku",

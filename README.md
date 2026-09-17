@@ -496,8 +496,10 @@ około **20%** (np. w wariancie A 300 z 1534). Reszta to pola, łąki i nieużyt
 których właściciele nie pojawią się w żadnej statystyce budynków ani adresów.
 
 Obok wyszukiwarki adresów działa **wyszukiwarka działek** — po identyfikatorze
-TERYT (`120903_4.0002.107`), po obrębie z numerem (`Myślenice 2 107`) albo po
-samym numerze. Wynik pokazuje dla **każdego** wariantu albo procent zajęcia
+TERYT (`120903_4.0002.107`), po obrębie z numerem albo po samym numerze.
+Kolejność członów nie ma znaczenia: `32/2 P-96` i `P-96 32/2` znaczą to samo.
+W Krakowie obręb sam jest numerem (`P-96`), więc wymaganie jednej kolejności
+gubiłoby połowę zapytań — a użytkownik nie ma skąd wiedzieć, której oczekujemy. Wynik pokazuje dla **każdego** wariantu albo procent zajęcia
 działki, albo odległość od korytarza — a gdy działka leży dalej niż promień
 indeksu, mówi to wprost.
 
