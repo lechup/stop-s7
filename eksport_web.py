@@ -148,7 +148,50 @@ def zapisz_miary():
   return zapisz_json("{}/miary.json".format(KATALOG), wynik)
 
 
-def warstwy_kontekstowe(korytarz, postep=print):
+_gminy = None
+
+
+def gminy():
+  """Granice gmin — do podpisania obszarow terenowych nazwa gminy.
+
+  Material zrodlowy nie ma dla nich ani nazw, ani identyfikatorow (atrybuty to
+  nazwa warstwy CAD, uchwyt obiektu w DXF i slowo "SOLID"), a przy terenach
+  zalewowych nie ma nawet tego. Gmina i kilometraz to jedyne konkrety, jakimi
+  da sie taka plame opisac — i akurat te, ktorych ktos szuka, czytajac mape."""
+  global _gminy
+  import geopandas as gpd
+  if _gminy is None:
+    try:
+      gdf = gpd.read_file("warianty/kontekst.gpkg", layer="gminy")
+      gdf = gdf.to_crs(consts.CRS_METRYCZNY)
+      gdf["geometry"] = shapely.make_valid(gdf.geometry.values)
+      _gminy = gdf[["JPT_NAZWA", "geometry"]].rename(columns={"JPT_NAZWA": "gmina"})
+    except Exception:
+      _gminy = False
+  # Jawne porownanie, bo GeoDataFrame nie da sie uzyc jako warunku ("truth
+  # value is ambiguous") — "or None" wywalaloby caly eksport.
+  return None if _gminy is False else _gminy
+
+
+def dopisz_gminy(geometrie):
+  """Nazwa gminy, w ktorej lezy wiekszosc obszaru (None, gdy nie wiadomo)."""
+  import geopandas as gpd
+  granice = gminy()
+  if granice is None or not geometrie:
+    return [None] * len(geometrie)
+  srodki = gpd.GeoDataFrame(
+      geometry=[shapely.point_on_surface(g) for g in geometrie],
+      crs=consts.CRS_METRYCZNY)
+  pary = gpd.sjoin(srodki, granice, how="left", predicate="within")
+  pary = pary[~pary.index.duplicated()]
+  return [None if pd_brak(x) else x for x in pary["gmina"].reindex(srodki.index)]
+
+
+def pd_brak(wartosc):
+  return wartosc is None or wartosc != wartosc
+
+
+def warstwy_kontekstowe(korytarz, wariant=None, postep=print):
   """Warstwy terenowe przyciete do otoczenia korytarza."""
   import geopandas as gpd
   obszar = shapely.buffer(korytarz, PROMIEN_KONTEKSTU)
@@ -177,8 +220,15 @@ def warstwy_kontekstowe(korytarz, postep=print):
     przyciete = przyciete[przyciete.geometry.area > 100]
     if przyciete.empty:
       continue
+    geometrie = list(przyciete.geometry.values)
+    nazwy_gmin = dopisz_gminy(geometrie)
+    kilometraze = [None] * len(geometrie)
+    if wariant:
+      dopisz_kilometraz(geometrie, wariant, kilometraze, [True] * len(geometrie))
+
     dane = json.loads(przyciete.to_crs(4326).to_json(drop_id=True))
-    for obiekt, (_, rekord) in zip(dane["features"], przyciete.iterrows()):
+    for pozycja, (obiekt, (_, rekord)) in enumerate(
+        zip(dane["features"], przyciete.iterrows())):
       obiekt["geometry"]["coordinates"] = zaokraglij(obiekt["geometry"]["coordinates"])
       obiekt["properties"] = {
           "warstwa": warstwa,
@@ -186,7 +236,11 @@ def warstwy_kontekstowe(korytarz, postep=print):
           # Pole w hektarach: na jego podstawie strona decyduje, ktore obiekty
           # dostana staly podpis. Wszystkich jest ponad tysiac, wiec podpisanie
           # kazdego zamienialoby mape w platanine.
-          "ha": round(rekord.geometry.area / 10000, 1),
+          # Dwa miejsca po przecinku, bo najmniejsze plamy po przycieciu maja
+          # 100-500 m2 i przy jednym miejscu podpis brzmialby "0 ha".
+          "ha": round(rekord.geometry.area / 10000, 2),
+          "gmina": nazwy_gmin[pozycja] or "",
+          "km": kilometraze[pozycja] or "",
       }
     obiekty.extend(dane["features"])
     postep("    {:<18} {:>5} obiektow".format(warstwa, len(dane["features"])))
@@ -479,7 +533,7 @@ if __name__ == "__main__":
 
     zbior = warstwy_wariantu(wariant)
     korytarz = zasiegi[wariant]
-    zbior["features"].extend(warstwy_kontekstowe(korytarz))
+    zbior["features"].extend(warstwy_kontekstowe(korytarz, wariant))
     rozmiar = zapisz_json("{}/wariant-{}.geojson".format(KATALOG, wariant), zbior)
 
     # Dzialki osobno i wczytywane leniwie: sa najwieksza warstwa, a do pytania

@@ -810,7 +810,10 @@ const BARWY_TERENU = {
   osuwiska: "#a51d2d", ruchy_masowe: "#c64600",
   powodz: "#1c71d8", chronione: "#26a269",
 };
-const PROG_PODPISU_HA = 5;
+// Prog stalego podpisu. Przy 5 ha podpis dostawalo kilkanascie obszarow
+// z kilkuset i mapa wygladala, jakby podpisow nie bylo wcale; przy 1 ha robi
+// sie platanina. Reszta pokazuje etykiete po najechaniu.
+const PROG_PODPISU_HA = 2;
 const NAZWY_WARSTW_TERENU = {
   osuwiska: "osuwiska", ruchy_masowe: "obszary zagrożone ruchami mas",
   powodz: "tereny zalewowe", chronione: "obszary chronione",
@@ -849,14 +852,6 @@ function stylObiektu(obiekt) {
     return { pane: pane, color: tunel ? BARWY_HEX[2] : BARWY_HEX[1], weight: 2.5,
              opacity: 0.95, fillColor: tunel ? BARWY_HEX[2] : BARWY_HEX[1],
              fillOpacity: 0.35 };
-  }
-  if (BARWY_TERENU[p.warstwa]) {
-    const grupa = NAZWY_WARSTW_TERENU[p.warstwa] || p.warstwa;
-    const rodzaj = p.opis || grupa;
-    return "<strong>" + rodzaj.charAt(0).toUpperCase() + rodzaj.slice(1) + "</strong>" +
-      (rodzaj === grupa ? "" : "<br>" + grupa) +
-      (p.ha ? "<br>" + p.ha + " ha (w promieniu 500 m od korytarza)" : "") +
-      '<br><span class="uwaga">materiały STEŚ</span>';
   }
   if (p.warstwa === "budynki") {
     const kod = kodStrefyZNazwy(p.strefa);
@@ -917,6 +912,26 @@ function opisObiektu(p) {
     wiersze.push('<span class="uwaga">EGiB, wariant ' + wariantAktywny + "</span>");
     return wiersze.join("<br>");
   }
+  if (BARWY_TERENU[p.warstwa]) {
+    const grupa = NAZWY_WARSTW_TERENU[p.warstwa] || p.warstwa;
+    const rodzaj = p.opis || grupa;
+    // Materiały nie dają tym obszarom ani nazw, ani identyfikatorów — atrybuty
+    // w źródle to nazwa warstwy CAD, uchwyt obiektu w DXF i słowo „SOLID”,
+    // a przy terenach zalewowych nie ma nawet tego. Gmina i kilometraż to
+    // jedyne konkrety, którymi da się taką plamę opisać.
+    const wiersze = ["<strong>" + rodzaj.charAt(0).toUpperCase() +
+                     rodzaj.slice(1) + "</strong>"];
+    // Nazwa warstwy tylko wtedy, gdy coś wnosi: przy „osuwisko aktywne ciągle”
+    // druga linia „osuwiska” jest szumem, ale przy „użytek ekologiczny” już nie
+    // — dopiero ona mówi, że to obszar chroniony.
+    if (!rodzaj.startsWith(grupa.slice(0, -1))) wiersze.push(grupa);
+    if (p.ha) wiersze.push(p.ha.toLocaleString("pl-PL") +
+                           " ha (fragment w promieniu 500 m od korytarza)");
+    if (p.gmina) wiersze.push("gmina " + p.gmina);
+    if (p.km) wiersze.push("przy km " + p.km + " wariantu " + wariantAktywny);
+    wiersze.push('<span class="uwaga">materiały STEŚ</span>');
+    return wiersze.join("<br>");
+  }
   const ulica = [p.NAZWA_ULC, p.NUMER_PORZ].filter(Boolean).join(" ");
   const strefa = przyDrodze(p.strefa)
     ? "<strong>" + p.strefa + "</strong>"
@@ -965,9 +980,10 @@ async function pokazWariant(wariant) {
         // a podpisanie kazdej zamienialoby mape w platanine. Mniejsze pokazuja
         // etykiete po najechaniu.
         const duzy = (obiekt.properties.ha || 0) >= PROG_PODPISU_HA;
+        const p = obiekt.properties;
         warstwa.bindTooltip(
-          obiekt.properties.opis +
-            (obiekt.properties.ha ? " (" + obiekt.properties.ha + " ha)" : ""),
+          p.opis + (p.ha ? " (" + p.ha.toLocaleString("pl-PL") + " ha)" : "") +
+            (p.km ? ", km " + p.km : ""),
           { permanent: duzy, direction: "center", className: "podpis-terenu" });
       }
       const nazwaWarstwy = obiekt.properties.warstwa;

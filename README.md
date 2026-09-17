@@ -447,14 +447,19 @@ Obszary są podpisane rodzajem, bo rozróżnienie ma znaczenie merytoryczne:
 osuwisko **aktywne ciągle** pod planowaną drogą to co innego niż nieaktywne,
 a obszary chronione dzielą się na parki narodowe, rezerwaty, dwa typy Natury
 2000 i kilka dalszych kategorii. Rodzaj siedzi w atrybucie `Layer` materiałów
-źródłowych — pozostałe atrybuty są bezużyteczne (`EntityHand` to uchwyt obiektu
-w DXF-ie, `Text` to nazwa wzoru kreskowania). Stały podpis dostają obszary
-powyżej 5 ha; mniejszych jest ponad tysiąc i podpisanie każdego zamieniłoby mapę
-w plątaninę, więc pokazują nazwę po najechaniu.
-Obie są domyślnie wyłączone, a działki wczytują się dopiero po włączeniu —
-ważą tyle co reszta wariantu razem wzięta, a do pytania „czy mój dom jest
-zajęty" nie są potrzebne. Bez tego wejście na stronę kosztowałoby 460 kB
-zamiast 216 kB, co na telefonie jest odczuwalne.
+źródłowych — i to **jedyna** informacja, jaką one niosą: pozostałe atrybuty to
+`EntityHand` (uchwyt obiektu w DXF-ie) i `Text` („SOLID", czyli wzór
+kreskowania), a tereny zalewowe nie mają nawet tego. Nazw własnych,
+identyfikatorów SOPO ani scenariuszy powodziowych w tych danych nie ma.
+
+Dlatego podpis uzupełniamy tym, co da się wyliczyć: **powierzchnią** fragmentu
+w promieniu 500 m, **gminą** (z granic administracyjnych w `kontekst.gpkg`)
+i **kilometrażem** najbliższego słupka trasy. Kilometraż jest tu najcenniejszy —
+to nim posługuje się dokumentacja, więc „osuwisko nieaktywne, km 22+900" da się
+wskazać w uwagach do konsultacji. Stały podpis dostają obszary od **2 ha**
+(wcześniej od 5 ha, przy których podpisanych było kilkanaście z kilkuset i mapa
+wyglądała, jakby podpisów nie było wcale); mniejsze pokazują etykietę po
+najechaniu, a kliknięcie daje komplet.
 
 Budynki da się zawęzić w **dwóch wymiarach naraz** — po rodzaju z EGiB
 i po liczbie kondygnacji nadziemnych. Dwie zwijane listy pod przełącznikiem

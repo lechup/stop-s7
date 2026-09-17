@@ -310,6 +310,26 @@ def test_indeks_adresow_zgodny_z_raportem():
               wariant, w_indeksie, nazwa, raport[wariant][nazwa]))
 
 
+def test_warstwy_terenowe_maja_czym_sie_przedstawic():
+  """Obszary terenowe musza niesc opis, powierzchnie, gmine i kilometraz.
+
+  Zrodlo nie daje im nazw ani identyfikatorow (atrybuty to nazwa warstwy CAD,
+  uchwyt obiektu w DXF i slowo "SOLID", a tereny zalewowe nie maja nawet tego),
+  wiec gmina i kilometraz to jedyne konkrety, jakimi da sie taka plame opisac."""
+  warstwy = {"osuwiska", "ruchy_masowe", "powodz", "chronione"}
+  for wariant in warianty_z_danymi():
+    dane = dane_json("wariant-{}.geojson".format(wariant))
+    obszary = [o["properties"] for o in dane["features"]
+               if o["properties"].get("warstwa") in warstwy]
+    assert obszary, "wariant {}: brak warstw terenowych".format(wariant)
+    for p in obszary:
+      for pole in ("opis", "ha", "gmina", "km"):
+        assert p.get(pole), "wariant {}: obszar {} bez pola {}".format(
+            wariant, p.get("warstwa"), pole)
+      assert re.match(r"^\d+\+\d{3}$", p["km"]), (
+          "kilometraz w zlym formacie: {}".format(p["km"]))
+
+
 def test_json_bez_nan():
   """NaN jest legalny w Pythonie, ale JSON.parse go odrzuca — cala mapa pada."""
   for sciezka in glob.glob(os.path.join(DANE, "*.json")) + \
@@ -536,6 +556,53 @@ setTimeout(() => {
                             ("teryt", "32/2"), ("obreb_dwuwyrazowy", "1210/1")):
     assert wynik[forma].startswith("dz. " + oczekiwane), (
         "zapytanie w formie '{}' dalo: {}".format(forma, wynik[forma]))
+
+
+def test_przegladarka_kazda_warstwa_ma_styl_i_opis():
+  """stylObiektu zwraca styl, opisObiektu tekst — dla KAZDEJ warstwy.
+
+  Dwa razy zdarzylo sie, ze blok dymka wyladowal w stylObiektu: funkcja stylu
+  zwracala wtedy HTML, a warstwa traci dymek i dostaje domyslny wyglad.
+  Obie funkcje maja galezie zaczynajace sie tak samo, wiec pomylka jest cicha."""
+  wynik = _w_przegladarce("""
+const probki = {
+  korytarz: { warstwa: "korytarz", rodzaj: "powierzchnia" },
+  lacznice: { warstwa: "lacznice", rodzaj: "lacznice" },
+  dzialki: { warstwa: "dzialki", teryt: "1", obreb: "P-96", nr: "32/2",
+             gmina: "Kraków", pow: 100, zab: 0, strefa: "0-20 m", odl: 5, ud: 0 },
+  budynki: { warstwa: "budynki", RODZAJ: "m", strefa: "w śladzie",
+             odleglosc_m: 0 },
+  osuwiska: { warstwa: "osuwiska", opis: "osuwisko nieaktywne", ha: 2.3,
+              gmina: "Mogilany", km: "12+400" },
+  powodz: { warstwa: "powodz", opis: "tereny zalewowe", ha: 1.0,
+            gmina: "Pcim", km: "24+700" },
+  chronione: { warstwa: "chronione", opis: "użytek ekologiczny", ha: 9.8,
+               gmina: "Wieliczka", km: "4+400" },
+  adresy: { warstwa: "adresy", NAZWA_ULC: "Osterwy", NUMER_PORZ: "41P",
+            strefa: "0-20 m", odleglosc_m: 12 },
+};
+// Czekamy na wczytanie ramki — bez tego okno() nie zna jeszcze naszych funkcji
+// i test konczy sie cisza zamiast wynikiem.
+setTimeout(() => {
+  const wynik = {};
+  for (const [nazwa, p] of Object.entries(probki)) {
+    const styl = okno().stylObiektu({ properties: p });
+    const opis = okno().opisObiektu(p);
+    wynik[nazwa] = [typeof styl, typeof opis, (opis || "").slice(0, 30)];
+  }
+  zglos(wynik);
+}, 5000);""")
+  for warstwa, (typ_stylu, typ_opisu, poczatek) in wynik.items():
+    assert typ_stylu == "object", (
+        "{}: stylObiektu zwraca {}, a nie styl — blok dymka trafil do zlej "
+        "funkcji".format(warstwa, typ_stylu))
+    assert typ_opisu == "string" and poczatek, (
+        "{}: opisObiektu nie daje opisu ({})".format(warstwa, typ_opisu))
+  # Kazda warstwa ma wlasny dymek, a nie odpowiedz dla adresow.
+  for warstwa in ("osuwiska", "powodz", "chronione", "dzialki"):
+    assert "adres" not in wynik[warstwa][2], (
+        "{}: dymek wypada na galaz adresowa ({})".format(
+            warstwa, wynik[warstwa][2]))
 
 
 def test_przegladarka_tabela_stref():
