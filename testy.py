@@ -12,7 +12,8 @@ Trzy grupy testow, kazda odpowiada na inne pytanie:
   statyczne   — czy strona w ogole zadziala (skladnia, kolizje nazw, brakujace
                 elementy). Nie wymagaja danych ani przegladarki.
   dane        — czy mapa pokazuje te same liczby, co raport. Wymagaja
-                docs/dane/ i raporty/podsumowanie.csv.
+                docs/dane/ i raporty/; ida osobno dla kazdego wydania STES
+                ze spisu docs/dane/wersje.json.
   przegladarka — czy filtry faktycznie filtruja. Wymagaja Chrome; wlaczane
                 przelacznikiem --przegladarka, bo trwaja kilkanascie sekund.
 
@@ -36,7 +37,13 @@ import threading
 KATALOG = os.path.dirname(os.path.abspath(__file__))
 STRONA = os.path.join(KATALOG, "docs", "index.html")
 DANE = os.path.join(KATALOG, "docs", "dane")
-PODSUMOWANIE = os.path.join(KATALOG, "raporty", "podsumowanie.csv")
+SPIS = os.path.join(DANE, "wersje.json")
+WZOR_WERSJI = re.compile(r"^\d{4}\.\d{2}\.\d{2}$")
+
+# Wydanie STES, ktorego dotycza testy danych. main() przechodzi po wszystkich
+# ze spisu, a testy w przegladarce biora domyslne — to, ktore widzi kazdy
+# wchodzacy na strone.
+_wydanie = None
 
 # Znaczniki, ktore nie maja zamkniecia — reszta musi sie domykac.
 PUSTE_ZNACZNIKI = {"meta", "link", "br", "img", "input", "hr", "source", "col"}
@@ -59,15 +66,34 @@ def skrypty(html):
   return re.findall(r"<script(?![^>]*\ssrc=)[^>]*>(.*?)</script>", html, re.S)
 
 
+def spis_wydan():
+  if not os.path.exists(SPIS):
+    raise Pominiete("brak {} — uruchom eksport_web.py".format(SPIS))
+  with open(SPIS, encoding="utf-8") as f:
+    return json.load(f)
+
+
+def wydanie():
+  if _wydanie is None:
+    raise Pominiete("brak spisu wydan — uruchom eksport_web.py")
+  return _wydanie
+
+
+def dane_wydania():
+  """docs/dane/stes-RRRR.MM.DD biezacego wydania."""
+  return os.path.join(DANE, "stes-" + wydanie())
+
+
 def wiersze_podsumowania():
-  if not os.path.exists(PODSUMOWANIE):
-    raise Pominiete("brak {} — policz raport".format(PODSUMOWANIE))
-  with open(PODSUMOWANIE, encoding="utf-8") as f:
+  sciezka = os.path.join(KATALOG, "raporty", "stes-" + wydanie(), "podsumowanie.csv")
+  if not os.path.exists(sciezka):
+    raise Pominiete("brak {} — policz raport".format(sciezka))
+  with open(sciezka, encoding="utf-8") as f:
     return {w["wariant"]: w for w in csv.DictReader(f)}
 
 
 def dane_json(nazwa):
-  sciezka = os.path.join(DANE, nazwa)
+  sciezka = os.path.join(dane_wydania(), nazwa)
   if not os.path.exists(sciezka):
     raise Pominiete("brak {} — uruchom eksport_web.py".format(sciezka))
   with open(sciezka, encoding="utf-8") as f:
@@ -76,10 +102,17 @@ def dane_json(nazwa):
 
 def warianty_z_danymi():
   nazwy = sorted(os.path.basename(p)[len("wariant-"):-len("-dzialki.geojson")]
-                 for p in glob.glob(os.path.join(DANE, "wariant-*-dzialki.geojson")))
+                 for p in glob.glob(os.path.join(dane_wydania(),
+                                                 "wariant-*-dzialki.geojson")))
   if not nazwy:
     raise Pominiete("brak warstw dzialek — uruchom eksport_web.py")
   return nazwy
+
+
+def dla_kazdego_wydania(test):
+  """Test danych — main() uruchamia go osobno dla kazdego wydania ze spisu."""
+  test.dla_wydan = True
+  return test
 
 
 # --------------------------------------------------------------------------
@@ -184,6 +217,7 @@ def test_warstwy_maja_przelaczniki():
 # --------------------------------------------------------------------------
 # testy danych — mapa kontra raport
 
+@dla_kazdego_wydania
 def test_progi_zajecia_zgodne_z_raportem():
   """Kategorie na mapie musza dawac te same liczby, co kolumny raportu.
 
@@ -203,6 +237,7 @@ def test_progi_zajecia_zgodne_z_raportem():
             wariant, ponad50, raport[wariant]["działki zajęte >50%"]))
 
 
+@dla_kazdego_wydania
 def test_liczba_dzialek_w_warstwie():
   """Warstwa siega 200 m od drogi, tak jak adresy i budynki.
 
@@ -216,6 +251,7 @@ def test_liczba_dzialek_w_warstwie():
             wariant, len(warstwa["features"]), raport[wariant]["działki ≤200 m"]))
 
 
+@dla_kazdego_wydania
 def test_strefy_dzialek_w_warstwie():
   """Kazda strefa ma na mapie tyle dzialek, ile mowi raport."""
   raport = wiersze_podsumowania()
@@ -236,6 +272,7 @@ def test_strefy_dzialek_w_warstwie():
               wariant, strefa, policzone.get(strefa, 0), raport[wariant][kolumna]))
 
 
+@dla_kazdego_wydania
 def test_dzialki_maja_komplet_opisu():
   """Popup ma z czego zbudowac odpowiedz: identyfikator, obreb, strefa, odleglosc.
 
@@ -267,6 +304,7 @@ def test_dzialki_maja_komplet_opisu():
             p["teryt"], p["strefa"], p["odl"])
 
 
+@dla_kazdego_wydania
 def test_dzialki_zabudowane_zgodne_z_raportem():
   raport = wiersze_podsumowania()
   for wariant in warianty_z_danymi():
@@ -280,6 +318,7 @@ def test_dzialki_zabudowane_zgodne_z_raportem():
             wariant, zabudowane, raport[wariant]["działki zabudowane"]))
 
 
+@dla_kazdego_wydania
 def test_strefy_dzialek_w_miarach():
   """Panel miar bierze strefy dzialek z raportu — musza sie zgadzac i sumowac."""
   miary = dane_json("miary.json")
@@ -297,6 +336,7 @@ def test_strefy_dzialek_w_miarach():
             wariant, razem, raport[wariant]["działki ≤200 m"]))
 
 
+@dla_kazdego_wydania
 def test_indeks_adresow_zgodny_z_raportem():
   """Kody stref w indeksie wyszukiwarki kontra kolumny podsumowania."""
   indeks = dane_json("adresy-index.json")
@@ -310,6 +350,7 @@ def test_indeks_adresow_zgodny_z_raportem():
               wariant, w_indeksie, nazwa, raport[wariant][nazwa]))
 
 
+@dla_kazdego_wydania
 def test_warstwy_terenowe_maja_czym_sie_przedstawic():
   """Obszary terenowe musza niesc opis, powierzchnie, gmine i kilometraz.
 
@@ -330,16 +371,33 @@ def test_warstwy_terenowe_maja_czym_sie_przedstawic():
           "kilometraz w zlym formacie: {}".format(p["km"]))
 
 
+@dla_kazdego_wydania
 def test_json_bez_nan():
   """NaN jest legalny w Pythonie, ale JSON.parse go odrzuca — cala mapa pada."""
-  for sciezka in glob.glob(os.path.join(DANE, "*.json")) + \
-                 glob.glob(os.path.join(DANE, "*.geojson")):
+  for sciezka in glob.glob(os.path.join(dane_wydania(), "*.json")) + \
+                 glob.glob(os.path.join(dane_wydania(), "*.geojson")) + [SPIS]:
     surowy = tresc(sciezka)
     for zakazane in ("NaN", "Infinity"):
       assert zakazane not in surowy, "{} zawiera {}".format(
           os.path.basename(sciezka), zakazane)
 
 
+@dla_kazdego_wydania
+def test_warianty_wydania_spojne():
+  """Spis, pliki i oba indeksy musza znac te same warianty wydania.
+
+  Strona buduje przyciski ze spisu, a kolumny tabelki adresu bierze z indeksu
+  po pozycji — rozjazd znaczylby wynik jednego wariantu podpisany innym."""
+  wpis = next(w for w in spis_wydan()["wersje"] if w["id"] == wydanie())
+  pliki = sorted(os.path.basename(p)[len("wariant-"):-len(".geojson")]
+                 for p in glob.glob(os.path.join(dane_wydania(), "wariant-?.geojson")))
+  assert wpis["warianty"] == pliki, "spis {}, pliki {}".format(wpis["warianty"], pliki)
+  assert dane_json("adresy-index.json")["warianty"] == pliki, "indeks adresow"
+  assert dane_json("dzialki-index.json")["warianty"] == pliki, "indeks dzialek"
+  assert sorted(dane_json("miary.json")["warianty"]) == pliki, "miary"
+
+
+@dla_kazdego_wydania
 def test_indeks_dzialek_ma_spojne_wpisy():
   """Wiersz indeksu: teryt, obreb, nr, gmina, powierzchnia, lon, lat, wartosci, km."""
   indeks = dane_json("dzialki-index.json")
@@ -350,6 +408,28 @@ def test_indeks_dzialek_ma_spojne_wpisy():
     assert set(wiersz[7]) <= warianty, "nieznany wariant w {}".format(wiersz[0])
     assert 14 < wiersz[5] < 25 and 48 < wiersz[6] < 55, (
         "wspolrzedne poza Polska: {}".format(wiersz[:7]))
+
+
+def test_spis_wydan():
+  """Spis zgadza sie z katalogami, a domyslne jest najnowsze.
+
+  Domyslne wydanie trafia do kazdego, kto wchodzi na strone albo ma link bez
+  wydania — gdyby spis wskazywal starsze, ludzie ogladaliby nieaktualny
+  przebieg, nie wiedzac o tym."""
+  spis = spis_wydan()
+  wersje = [w["id"] for w in spis["wersje"]]
+  assert wersje, "pusty spis wydan"
+  assert all(WZOR_WERSJI.match(w) for w in wersje), wersje
+  assert spis["domyslna"] == max(wersje), "domyslne {}, najnowsze {}".format(
+      spis["domyslna"], max(wersje))
+  katalogi = sorted(os.path.basename(p)[len("stes-"):]
+                    for p in glob.glob(os.path.join(DANE, "stes-*")))
+  assert sorted(wersje) == katalogi, "spis {}, katalogi {}".format(wersje, katalogi)
+  # Plaskie pliki w docs/dane/ to pozostalosc sprzed podzialu na wydania —
+  # strona ich nie czyta, a ktos moglby je wziac za aktualne.
+  luzem = [os.path.basename(p) for p in glob.glob(os.path.join(DANE, "*"))
+           if os.path.isfile(p) and p != SPIS]
+  assert not luzem, "pliki poza katalogami wydan: {}".format(luzem)
 
 
 # --------------------------------------------------------------------------
@@ -373,13 +453,20 @@ def _serwuj(katalog):
   return "http://127.0.0.1:{}".format(serwer.server_port), serwer.shutdown
 
 
-def _w_przegladarce(skrypt_testu, sekundy=30):
+def _wariant_testowy():
+  """Pierwszy wariant domyslnego wydania — na nim strona sie otwiera."""
+  wpis = next(w for w in spis_wydan()["wersje"] if w["id"] == wydanie())
+  return wpis["warianty"][0]
+
+
+def _w_przegladarce(skrypt_testu, sekundy=30, start=None):
   """Uruchamia skrypt w kontekscie strony i zwraca to, co wpisze w document.title.
 
   Strona i harness leza w tym samym katalogu, wiec ramka jest same-origin
   i da sie ja wysterowac — inaczej przegladarka zablokuje dostep."""
   if not os.path.isdir(DANE):
     raise Pominiete("brak docs/dane — uruchom eksport_web.py")
+  start = start or "#{}/12/49.95/19.93".format(_wariant_testowy())
   chrome = next((s for s in ("google-chrome", "google-chrome-stable", "chromium")
                  if shutil.which(s)), None)
   if not chrome:
@@ -388,14 +475,14 @@ def _w_przegladarce(skrypt_testu, sekundy=30):
   harness = os.path.join(KATALOG, "docs", "_harness.html")
   with open(harness, "w", encoding="utf-8") as f:
     f.write("""<!doctype html><meta charset="utf-8"><title>czekam</title>
-<iframe id="ramka" src="index.html#A/12/49.95/19.93"
+<iframe id="ramka" src="index.html%s"
         style="width:1200px;height:860px;border:0"></iframe>
 <script>
 const okno = () => document.getElementById("ramka").contentWindow;
 const dok = () => okno().document;
 const zglos = (wynik) => { document.title = JSON.stringify(wynik); };
 %s
-</script>""" % skrypt_testu)
+</script>""" % (start, skrypt_testu))
 
   adres, zatrzymaj = _serwuj(os.path.join(KATALOG, "docs"))
   try:
@@ -458,12 +545,12 @@ setTimeout(() => {
   }, 1200);
 }, 8000);""", sekundy=40)
   liczba = lambda tekst: int(re.sub(r"[^\d]", "", tekst) or 0)
-  assert liczba(wynik["wszystkie"]) == int(raport["A"]["działki ≤200 m"]), (
+  assert liczba(wynik["wszystkie"]) == int(raport[_wariant_testowy()]["działki ≤200 m"]), (
       "mapa pokazuje {} dzialek, raport {} w 200 m".format(
-          wynik["wszystkie"], raport["A"]["działki ≤200 m"]))
-  assert liczba(wynik["ponad90"]) == int(raport["A"]["działki zajęte >90%"]), (
+          wynik["wszystkie"], raport[_wariant_testowy()]["działki ≤200 m"]))
+  assert liczba(wynik["ponad90"]) == int(raport[_wariant_testowy()]["działki zajęte >90%"]), (
       "po zawezeniu do >90% mapa ma {}, raport {}".format(
-          wynik["ponad90"], raport["A"]["działki zajęte >90%"]))
+          wynik["ponad90"], raport[_wariant_testowy()]["działki zajęte >90%"]))
   assert 0 < liczba(wynik["ponad90zabudowane"]) < liczba(wynik["ponad90"]), (
       "dolozenie filtra zabudowy nic nie zmienilo")
 
@@ -494,15 +581,15 @@ setTimeout(() => {
   }, 1200);
 }, 9000);""", sekundy=45)
   liczba = lambda tekst: int(re.sub(r"[^\d]", "", tekst) or 0)
-  assert liczba(wynik["wszystkie"]) == int(raport["A"]["działki ≤200 m"]), (
+  assert liczba(wynik["wszystkie"]) == int(raport[_wariant_testowy()]["działki ≤200 m"]), (
       "mapa pokazuje {} dzialek, raport {} w 200 m".format(
-          wynik["wszystkie"], raport["A"]["działki ≤200 m"]))
+          wynik["wszystkie"], raport[_wariant_testowy()]["działki ≤200 m"]))
   assert liczba(wynik["bez50_200"]) == (
-      int(raport["A"]["działki ≤200 m"]) - int(raport["A"]["działki 50-200 m"])), (
+      int(raport[_wariant_testowy()]["działki ≤200 m"]) - int(raport[_wariant_testowy()]["działki 50-200 m"])), (
       "po odkliknieciu strefy 50-200 m zostalo {}".format(wynik["bez50_200"]))
-  assert liczba(wynik["samSlad"]) == int(raport["A"]["działki w śladzie"]), (
+  assert liczba(wynik["samSlad"]) == int(raport[_wariant_testowy()]["działki w śladzie"]), (
       "przy samej strefie 'w śladzie' mapa ma {}, raport {}".format(
-          wynik["samSlad"], raport["A"]["działki w śladzie"]))
+          wynik["samSlad"], raport[_wariant_testowy()]["działki w śladzie"]))
 
 
 def test_przegladarka_opis_dzialki():
@@ -541,7 +628,7 @@ const wpisz = (tekst) => {
 };
 const pierwszy = () => {
   const t = dok().querySelector("#wyniki-dzialki .trafienie");
-  return t ? t.textContent.replace(/\s+/g, " ").slice(0, 40) : "BRAK";
+  return t ? t.textContent.replace(/\\s+/g, " ").slice(0, 40) : "BRAK";
 };
 const zebrane = {};
 setTimeout(() => wpisz("32/2 96"), 3000);
@@ -618,37 +705,77 @@ setTimeout(() => zglos({
   liczba = lambda tekst: int(re.sub(r"[^\d]", "", tekst) or 0)
   assert wynik["wierszy"] == 7, "tabela stref ma {} wierszy zamiast 7".format(
       wynik["wierszy"])
-  assert liczba(wynik["adresy"]) == int(raport["A"]["≤200 m"]), (
-      "adresy: mapa {}, raport {}".format(wynik["adresy"], raport["A"]["≤200 m"]))
-  assert liczba(wynik["dzialki"]) == int(raport["A"]["działki ≤200 m"]), (
+  assert liczba(wynik["adresy"]) == int(raport[_wariant_testowy()]["≤200 m"]), (
+      "adresy: mapa {}, raport {}".format(wynik["adresy"], raport[_wariant_testowy()]["≤200 m"]))
+  assert liczba(wynik["dzialki"]) == int(raport[_wariant_testowy()]["działki ≤200 m"]), (
       "dzialki: mapa {}, raport {}".format(
-          wynik["dzialki"], raport["A"]["działki ≤200 m"]))
+          wynik["dzialki"], raport[_wariant_testowy()]["działki ≤200 m"]))
+
+
+def test_przegladarka_wydanie_z_linku():
+  """Link z nieznanym wydaniem otwiera najnowsze i mowi o tym wprost.
+
+  A link bez wydania otwiera domyslne i takim zostaje: strona nie moze sama
+  dopisac wydania, bo przypielaby link do materialow, ktore sie zestarzeja."""
+  wariant = _wariant_testowy()
+  wynik = _w_przegladarce("""
+setTimeout(() => zglos({
+  uwaga: dok().getElementById("uwaga-wydania").textContent,
+  widoczna: !dok().getElementById("uwaga-wydania").hidden,
+  hash: okno().location.hash,
+  przyciski: dok().querySelectorAll("#warianty button").length,
+}), 5000);""", start="#1999.01.01/{}/12/49.95/19.93".format(wariant))
+  assert wynik["widoczna"] and "1999.01.01" in wynik["uwaga"], (
+      "brak informacji o nieznanym wydaniu: {}".format(wynik["uwaga"]))
+  assert wynik["hash"].startswith("#{}/".format(wariant)), (
+      "link domyslnego wydania dostal przedrostek: {}".format(wynik["hash"]))
+  wpis = next(w for w in spis_wydan()["wersje"] if w["id"] == wydanie())
+  assert wynik["przyciski"] == len(wpis["warianty"]), (
+      "{} przyciskow wariantow, wydanie ma {}".format(
+          wynik["przyciski"], len(wpis["warianty"])))
 
 
 # --------------------------------------------------------------------------
 
 def main():
+  global _wydanie
   z_przegladarka = "--przegladarka" in sys.argv
   testy = [(nazwa, funkcja) for nazwa, funkcja in sorted(globals().items())
            if nazwa.startswith("test_") and callable(funkcja)]
   if not z_przegladarka:
     testy = [(n, f) for n, f in testy if not n.startswith("test_przegladarka")]
 
-  bledy, pominiete = [], []
+  try:
+    spis = spis_wydan()
+    wydania = [w["id"] for w in spis["wersje"]]
+    domyslne = spis["domyslna"]
+  except Pominiete:
+    wydania, domyslne = [], None
+
+  bledy, pominiete, razem = [], [], 0
   for nazwa, funkcja in testy:
     etykieta = nazwa[len("test_"):].replace("_", " ")
-    try:
-      funkcja()
-      print("  OK       {}".format(etykieta))
-    except Pominiete as powod:
-      pominiete.append(nazwa)
-      print("  pomijam  {} ({})".format(etykieta, powod))
-    except AssertionError as blad:
-      bledy.append(nazwa)
-      print("  BŁĄD     {}\n             {}".format(etykieta, blad))
+    if getattr(funkcja, "dla_wydan", False):
+      przebiegi = wydania or [None]
+    else:
+      przebiegi = [domyslne]
+    for biezace in przebiegi:
+      _wydanie = biezace
+      opis = etykieta + (" [{}]".format(biezace)
+                         if biezace and getattr(funkcja, "dla_wydan", False) else "")
+      razem += 1
+      try:
+        funkcja()
+        print("  OK       {}".format(opis))
+      except Pominiete as powod:
+        pominiete.append(nazwa)
+        print("  pomijam  {} ({})".format(opis, powod))
+      except AssertionError as blad:
+        bledy.append(nazwa)
+        print("  BŁĄD     {}\n             {}".format(opis, blad))
 
   print("\n{} przeszło, {} nie przeszło, {} pominięto".format(
-      len(testy) - len(bledy) - len(pominiete), len(bledy), len(pominiete)))
+      razem - len(bledy) - len(pominiete), len(bledy), len(pominiete)))
   if not z_przegladarka:
     print("Testy w przeglądarce: .venv/bin/python testy.py --przegladarka")
   return 1 if bledy else 0

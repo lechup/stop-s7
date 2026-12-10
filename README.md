@@ -1,7 +1,8 @@
 # stop-s7
 
 Ile punktów adresowych leży w śladzie projektowanej drogi S7, a ile w strefach
-20, 30, 50 i 200 m od niego — dla każdego z wariantów przebiegu A–F.
+20, 30, 50 i 200 m od niego — dla każdego z wariantów przebiegu i każdego
+wydania materiałów STEŚ.
 
 ## Uruchomienie
 
@@ -15,6 +16,7 @@ Przykłady:
 
 ```bash
 ./uruchom.sh --wariant A --wariant C   # wybrane warianty
+./uruchom.sh --stes 2025.11.03         # starsze wydanie STEŚ (domyślnie najnowsze)
 ./uruchom.sh --tylko-miary             # same miary z zapisanych śladów (~minuta)
 ./uruchom.sh --bez-sladu               # bez zapisu GPKG
 ./uruchom.sh --mode debug              # wykaz warstw w plikach wariantów
@@ -22,6 +24,54 @@ Przykłady:
 ./uruchom.sh --adres "Osterwy 41P"     # sprawdź pojedynczy adres
 LIMIT=8G ./uruchom.sh                  # podnieś limit pamięci
 ```
+
+### Wydania STEŚ
+
+Materiały konsultacyjne ukazują się w kolejnych wydaniach, a każde może
+przesunąć trasy, dodać albo usunąć warianty. Żeby dało się je porównać, każde
+wydanie ma **własne katalogi** i nic się między nimi nie miesza:
+
+| katalog | zawartość |
+|---|---|
+| `warianty/stes-2025.11.03/` | `wariant-X.gpkg` i `kontekst.gpkg` — dane wejściowe |
+| `_pobrane/stes-2025.11.03/` | pliki JS pobrane z serwisu, cache `pobierz_warianty.py` |
+| `raporty/stes-2025.11.03/` | wyniki, jak niżej w [Wynikach](#wyniki) |
+| `docs/dane/stes-2025.11.03/` | dane mapy |
+
+Wersja to data wydania w zapisie `rok.miesiąc.dzień`, ta sama co w tagu
+release'a. **Domyślne jest wszędzie najnowsze wydanie**: skrypty liczą na nim,
+gdy nie podano `--stes`, a mapa otwiera się na nim, gdy link nie wskazuje
+innego. Lista wariantów należy do wydania — to te, dla których w katalogu
+leży `wariant-X.gpkg` — więc stałej listy A–F w kodzie już nie ma. Wszystko to
+trzyma [wersje.py](wersje.py).
+
+Nowe wydanie pobiera się tak samo jak dotąd:
+
+```bash
+.venv/bin/python pobierz_warianty.py --sprawdz   # które wydanie wystawia serwis, jakie warianty
+.venv/bin/python pobierz_warianty.py             # pobierz do warianty/stes-<data>/
+./uruchom.sh                                     # policz najnowsze
+```
+
+Wersję skrypt ustala z nagłówka `Last-Modified` stron wariantów (najpóźniejsza
+data, czas polski), bo serwisy bywają podmieniane w miejscu, pod tymi samymi
+adresami. Warianty też odkrywa sam — sprawdza adresy `wariant-wa` …
+`wariant-wz`. Gdy wydanie przyjdzie pod innym adresem, wzór podaje się
+w `--adres`, a gdy serwis nie poda daty — wersję w `--stes`.
+
+Dwie rzeczy, które wcześniej przeszłyby po cichu, teraz zatrzymują pobieranie:
+
+- **cache przypisany do wydania** — pliki leżały w `_pobrane/warianty/X/`
+  i skrypt brał je „z cache", jeśli plik o tej nazwie już był. Nowe wydanie
+  o niezmienionych nazwach warstw dostałoby stare trasy,
+- **nierozpoznane warstwy są wypisywane**, a brak osi, pobocza albo skarp
+  przerywa pracę — gdyby nowe wydanie przemianowało warstwę skarp, ślad
+  policzyłby się bez niej.
+
+Dane sprzed podziału na wydania (archiwa release'ów do
+`v2026.09-stes-2025.11.03`) leżą płasko. `pobierz_dane.py` przenosi je po
+rozpakowaniu do `stes-2025.11.03`; ręcznie robi to
+`.venv/bin/python wersje.py --przenies`.
 
 ### Testy
 
@@ -35,7 +85,7 @@ Trzy grupy, każda odpowiada na inne pytanie:
 | grupa | co sprawdza | czego wymaga |
 |---|---|---|
 | statyczne | składnia JS, kolizje nazw funkcji, domknięcie znaczników, czy skrypt sięga po istniejące elementy, czy każda warstwa ma przełącznik | niczego (poza `node` do składni) |
-| dane | czy mapa pokazuje te same liczby co raport: progi zajęcia działek, liczba i zabudowa działek, strefy w `miary.json`, kody stref w indeksie adresów, brak `NaN` w JSON-ach | `docs/dane/` i `raporty/podsumowanie.csv` |
+| dane | czy mapa pokazuje te same liczby co raport: progi zajęcia działek, liczba i zabudowa działek, strefy w `miary.json`, kody stref w indeksie adresów, brak `NaN` w JSON-ach, zgodność spisu wydań i list wariantów; **osobno dla każdego wydania** | `docs/dane/` i `raporty/` |
 | przeglądarka | czy filtry faktycznie filtrują: rodzaje budynków, udział zajęcia działek, sumy w tabeli stref | Chrome |
 
 Testy powstały z konkretnych wpadek i każdą z nich łapią — sprawdziłem to,
@@ -60,7 +110,7 @@ Pełne przeliczenie zajmuje **35–40 minut**, z czego zdecydowaną większość
 domknięcie morfologiczne budujące ślad drogi. Definicja miary zmienia się
 jednak dużo częściej niż sam ślad — wtedy patrzymy na tę samą geometrię
 inaczej, a nie liczymy jej od nowa. `--tylko-miary` czyta gotowe
-`raporty/wariant-X-slad.gpkg` i podmienia w podsumowaniu wyłącznie kolumny miar
+`raporty/stes-<data>/wariant-X-slad.gpkg` i podmienia w podsumowaniu wyłącznie kolumny miar
 (działki, osuwiska, tereny zalewowe, obszary chronione) oraz listy działek:
 **40 sekund zamiast 40 minut**.
 
@@ -187,7 +237,7 @@ od `do rozbiórki`.
 
 ## Wyniki
 
-W katalogu `raporty/`:
+W katalogu `raporty/stes-<data>/`, osobno dla każdego wydania STEŚ:
 
 | plik | zawartość |
 |---|---|
@@ -370,7 +420,7 @@ też **udział zajęcia**: działki tracące ponad 50% i ponad 90% powierzchni.
 Skraj działki to co innego niż działka zabrana w całości, a między nimi leży
 przypadek najbardziej kłopotliwy dla właściciela: resztówka, czyli kawałek zbyt
 mały albo źle ukształtowany, żeby dało się go dalej używać. Pełną listę działek
-z procentem zajęcia i identyfikatorem TERYT zapisujemy w `raporty/dzialki.md`.
+z procentem zajęcia i identyfikatorem TERYT zapisujemy w `dzialki.md`.
 
 Liczba działek jest istotna niezależnie od zabudowy: wywłaszczenie części
 działki dotyka właściciela także wtedy, gdy nie stoi na niej dom. Osuwiska
@@ -378,7 +428,7 @@ i tereny zalewowe to z kolei argument inżynieryjny i kosztowy, a nie
 mieszkaniowy — mówią, przez co droga ma przejść, a nie co zburzy.
 
 Warstwy pochodzą z materiałów STEŚ. Działki są własne dla każdego wariantu
-(przycięte do jego obszaru), pozostałe są wspólne i leżą w `warianty/kontekst.gpkg`
+(przycięte do jego obszaru), pozostałe są wspólne i leżą w `kontekst.gpkg` wydania
 — są bajt w bajt identyczne we wszystkich wariantach, więc sześć kopii
 kosztowałoby 255 MB nadmiaru.
 
@@ -430,6 +480,13 @@ Statyczna strona z mapą wariantów i wyszukiwarką adresu, wystawiana przez
 GitHub Pages z katalogu [docs/](docs/):
 
 <https://lechup.github.io/stop-s7/>
+
+**Wydanie materiałów STEŚ** wybiera się nad przyciskami wariantów; domyślne
+jest najnowsze. Przy jednym wydaniu zamiast listy stoi sama data. Na starszym
+wydaniu strona mówi wprost, że jest nowsze, i podaje do niego skrót — ktoś,
+kto wszedł z cudzego linku, nie może wziąć nieaktualnego przebiegu za obecny.
+Po zmianie wydania wyszukiwarki odpowiadają od nowa, bo ten sam dom może
+w nowym leżeć zupełnie gdzie indziej względem trasy.
 
 Wpisanie adresu pokazuje odległość i strefę we wszystkich wariantach naraz —
 to odpowiednik trybu `--adres`, tyle że w przeglądarce. Budynki i adresy widać
@@ -554,6 +611,11 @@ piąty segment z samym adresem:
 #A/17/49.9914/19.9833/Juliusza%20Osterwy%7C41P%7CKrak%C3%B3w
 ```
 
+Wybrane starsze wydanie dochodzi przed wariantem
+(`#2025.11.03/A/17/49.9914/19.9833`). Najnowszego link nie zapisuje celowo:
+taki link idzie za materiałami aktualnymi w chwili otwarcia, a nie w chwili
+wysłania. Starsze linki, sprzed wyboru wydań, otwierają się więc na najnowszym.
+
 Otwarcie takiego linku odtwarza komplet: wypełnia pole wyszukiwania, stawia
 znacznik i rozwija tabelkę z odległościami we wszystkich wariantach. Dzięki temu
 udostępnia się nie „mapę gdzieś w okolicy", tylko konkretną odpowiedź na pytanie
@@ -571,18 +633,25 @@ stronę — opisany [niżej](#osadzanie-mapy-na-innych-stronach).
 Dane generuje [eksport_web.py](eksport_web.py):
 
 ```bash
-.venv/bin/python eksport_web.py
+.venv/bin/python eksport_web.py                     # wszystkie policzone wydania
+.venv/bin/python eksport_web.py --stes 2025.11.03   # jedno
 ```
+
+Każde wydanie dostaje katalog `docs/dane/stes-<data>/`:
 
 | plik | zawartość | po gzipie |
 |---|---|---|
-| `docs/dane/wariant-X.geojson` | korytarz, budynki, adresy i warstwy terenowe jednego wariantu | 194–299 kB |
-| `docs/dane/wariant-X-dzialki.geojson` | działki do 200 m od drogi ze strefą, wczytywane leniwie | 460–560 kB |
-| `docs/dane/dzialki-index.json` | 31 565 działek: procent zajęcia albo odległość, z kilometrażem | 645 kB |
-| `docs/dane/miary.json` | miary terenowe do panelu, czytane z `podsumowanie.csv` | 2 kB |
-| `docs/dane/adresy-index.json` | 13 924 adresy z odległością do każdego wariantu, z kilometrażem | 395 kB |
+| `wariant-X.geojson` | korytarz, budynki, adresy i warstwy terenowe jednego wariantu | 194–299 kB |
+| `wariant-X-dzialki.geojson` | działki do 200 m od drogi ze strefą, wczytywane leniwie | 460–560 kB |
+| `dzialki-index.json` | 31 565 działek: procent zajęcia albo odległość, z kilometrażem | 645 kB |
+| `miary.json` | miary terenowe do panelu, czytane z `podsumowanie.csv` | 2 kB |
+| `adresy-index.json` | 13 924 adresy z odległością do każdego wariantu, z kilometrażem | 395 kB |
 
-Całość waży 3,6 MB po kompresji, ale nikt nie pobiera całości: przeglądarka
+a `docs/dane/wersje.json` spisuje wydania, z listą wariantów każdego i wskazaniem
+domyślnego (najnowszego). Spis powstaje z tego, co faktycznie leży
+w `docs/dane/`, więc eksport jednego wydania nie wymazuje pozostałych.
+
+Jedno wydanie waży 3,6 MB po kompresji, ale nikt nie pobiera całości: przeglądarka
 bierze jeden wariant naraz, a działki i indeksy wyszukiwarek dopiero wtedy, gdy
 ktoś ich użyje. Wejście na stronę kosztuje więc jeden plik wariantu, około
 220 kB. Przy takich rozmiarach nie ma po co sięgać po kafelki wektorowe —
@@ -661,7 +730,9 @@ Parametry adresu, które obsługuje strona:
 |---|---|---|
 | `?theme=` | `auto` (domyślnie), `light`, `dark` | motyw; podany jawnie wygrywa z wyborem zapamiętanym w `localStorage`, bo osadzenie ma iść za motywem strony gospodarza, a nie za tym, co ktoś kiedyś wybrał u nas |
 | `?embed=1` | — | widok kompaktowy: bez panelu bocznego, z paskiem wyboru wariantu i linkiem do pełnej wersji |
-| `?wariant=` | `A`–`F` | wariant startowy bez przypinania wycinka mapy (mapa sama dopasowuje widok do korytarza) |
+| `?wariant=` | litera wariantu | wariant startowy bez przypinania wycinka mapy (mapa sama dopasowuje widok do korytarza) |
+| `?stes=` | `2025.11.03` | przypina wydanie STEŚ; bez tego osadzenie idzie za najnowszym, także takim, które ukaże się po wklejeniu kodu. Jak `?wariant=` działa tylko bez hasha ze stanem — hash bez wydania znaczy „najnowsze”, więc generator przy zapamiętanym wycinku dopisuje wydanie także tam |
+| `#2025.11.03/A/…` | wydanie/wariant/… | starsze wydanie w linku; najnowszego strona nie dopisuje |
 | `#A/14/49.95/19.93` | wariant/zoom/szerokość/długość | konkretny wycinek; ten sam zapis pojawia się w pasku adresu przy przesuwaniu mapy |
 | `#…/Osterwy\|41P\|Kraków` | ulica\|numer\|miejscowość | link otwierający się na adresie |
 | `#…/d:120609_2.0004.206/1` | `d:` + TERYT | link otwierający się na działce |
@@ -678,7 +749,7 @@ na GitHubie i pobiera je `pobierz_dane.py`:
 
 | katalog | zawartość | archiwum |
 |---|---|---|
-| `warianty/` | warstwy wariantów A–F z materiałów STEŚ | `warianty-stes.tar.gz` (37 MB) |
+| `warianty/` | warstwy wariantów z materiałów STEŚ, katalog na wydanie | `warianty-stes.tar.gz` (37 MB) |
 | `wojewodztwa-adresy/` | punkty adresowe PRG dla małopolski | `wojewodztwa-adresy.tar.gz` (44 MB) |
 | `budynki/` | obrysy budynków EGiB przy korytarzu | `budynki.tar.gz` (1 MB) |
 
@@ -719,8 +790,18 @@ Zwykle nie trzeba tego uruchamiać — `pobierz_dane.py` ściąga gotową migawk
 z release'a. `pobierz_budynki.py` przydaje się, gdy chcesz świeże dane
 (EGiB zmienia się codziennie) albo inny zasięg po zmianie wariantów.
 
-Zakres pobierania to wspólny korytarz wszystkich wariantów poszerzony o 200 m
-(49 km²) — dokładnie tyle, ile potrzeba do wypełnienia całej tabeli wyników.
+Zakres pobierania to wspólny korytarz wszystkich wariantów **wszystkich
+policzonych wydań STEŚ**, razem z łącznicami węzłów, poszerzony o 200 m —
+dokładnie tyle, ile potrzeba do wypełnienia całej tabeli wyników każdego
+wydania. Jeden plik budynków na wszystkie wydania, żeby różnice między nimi
+wynikały ze zmiany trasy, a nie ze zmiany ewidencji.
+
+Łącznice doszły do zasięgu w grudniu 2026. Migawka z września brała sam
+korytarz, a odległości liczą się także od łącznic, więc w pasie 200 m od
+ślimaków, a poza korytarzem, budynków brakowało — w wariancie A leży tam
+241 adresów PRG i tylko 13 pobranych budynków, w D 236 adresów i 29
+budynków. Liczby budynków w strefach przy węzłach z wydania
+`v2026.09-stes-2025.11.03` są przez to zaniżone.
 Odpytujemy prostokątem opisanym na tym obszarze, bo filtr WFS ma być krótki
 i prosty, a do właściwego kształtu przycinamy już lokalnie. Wynik to
 `budynki/budynki.gpkg` — 8 971 budynków, 2,9 MB.
@@ -845,15 +926,20 @@ wczytywanej z CDN — nie jest kopiowana do repozytorium.
 
 ### Wgranie nowej wersji danych
 
-1. Spakuj katalogi:
+1. Spakuj katalogi — każde wydanie STEŚ osobno, z katalogiem wydania
+   w środku archiwum:
    ```bash
    mkdir -p dane-archiwa
-   tar -czf dane-archiwa/warianty.tar.gz warianty
+   tar -czf dane-archiwa/warianty-stes-2025.11.03.tar.gz warianty/stes-2025.11.03
    tar -czf dane-archiwa/wojewodztwa-adresy.tar.gz wojewodztwa-adresy
+   tar -czf dane-archiwa/budynki.tar.gz budynki
    ```
-2. Utwórz release z tagiem nazwanym rocznikiem danych (`v2026.09` dla danych
-   z września 2026) i dołącz archiwa oraz raporty jako assety.
-3. Podbij `DATA_TAG` w [dane.py](dane.py) i zaktualizuj sumy kontrolne:
+2. Utwórz release z tagiem nazwanym rocznikami danych
+   (`v2026.09-stes-2025.11.03`: PRG z września 2026, najnowsze wydanie STEŚ
+   z 3 listopada 2025) i dołącz archiwa oraz raporty jako assety.
+3. Podbij `DATA_TAG` w [dane.py](dane.py), wpisz archiwa do `ARCHIVES`
+   (wydanie STEŚ jako `"warianty-stes-<data>.tar.gz": ("warianty/stes-<data>", …)`)
+   i zaktualizuj sumy kontrolne:
    ```bash
    python3 pobierz_dane.py --sumy
    ```
@@ -897,6 +983,7 @@ i rocznik danych, bo PRG aktualizowany jest na bieżąco.
 ## Pliki
 
 - [raport.py](raport.py) — punkt wejścia, obsługa argumentów
+- [wersje.py](wersje.py) — wydania STEŚ: katalogi, lista wariantów, wydanie domyślne
 - [uruchom.sh](uruchom.sh) — uruchamia raport z limitem pamięci
 - [functions.py](functions.py) — zliczanie stref, kontrola krzyżowa, tryb debug
 - [geometria.py](geometria.py) — budowanie śladu drogi z warstw GML

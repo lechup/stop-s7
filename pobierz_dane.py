@@ -11,6 +11,7 @@ zależności z requirements.txt.
 
 import argparse
 import hashlib
+import os
 import shutil
 import sys
 import tarfile
@@ -19,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import dane
+import wersje
 
 ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / "dane-archiwa"
@@ -135,7 +137,14 @@ def pobierz(force=False, keep=False):
     if not keep:
       archive.unlink(missing_ok=True)
 
-  print("\nGotowe. Możesz uruchomić: python3 raport.py")
+  # Archiwa z release'ow sprzed podzialu na wydania STES rozpakowuja sie
+  # plasko (warianty/wariant-A.gpkg) — przenosimy je tam, gdzie szuka ich kod.
+  os.chdir(ROOT)
+  if wersje.przenies_stary_uklad():
+    print("\nDane sprzed podziału na wydania przeniesione do wydania {}.".format(
+        wersje.STARY_UKLAD))
+
+  print("\nGotowe. Możesz uruchomić: ./uruchom.sh")
 
 
 def sumy():

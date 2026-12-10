@@ -12,6 +12,7 @@ import argparse
 
 import consts
 import functions
+import wersje
 
 parser = argparse.ArgumentParser(
     description="Statystyki S7 — ile adresow lezy w sladzie drogi i w strefach od niego."
@@ -20,14 +21,20 @@ parser.add_argument(
     "--mode",
     choices=[consts.GENERATE_CHOICE, consts.DEBUG_CHOICE, "dane"],
     default=consts.GENERATE_CHOICE,
-    help="'generate' liczy raporty, 'debug' wypisuje warstwy w plikach GML, "
+    help="'generate' liczy raporty, 'debug' wypisuje warstwy w plikach wariantow, "
          "'dane' pokazuje na jakich danych skrypt liczy"
+)
+parser.add_argument(
+    "--stes",
+    metavar="WERSJA",
+    help="Wydanie materialow STES, np. 2025.11.03; domyslnie najnowsze "
+         "z lezacych w warianty/"
 )
 parser.add_argument(
     "--wariant",
     action="append",
-    choices=consts.VARIANTS,
-    help="Ogranicz do wybranych wariantow (mozna podac wielokrotnie); domyslnie wszystkie"
+    help="Ogranicz do wybranych wariantow (mozna podac wielokrotnie); domyslnie "
+         "wszystkie warianty wydania"
 )
 parser.add_argument(
     "--adres",
@@ -50,6 +57,13 @@ parser.add_argument(
 
 if __name__ == "__main__":
     args = parser.parse_args()
+    wersje.ustaw(args.stes)
+    if args.wariant:
+        nieznane = sorted(set(args.wariant) - set(wersje.warianty()))
+        if nieznane:
+            parser.error("wydanie STES {} nie ma wariantow {} (ma: {})".format(
+                wersje.biezaca(), ", ".join(nieznane),
+                ", ".join(wersje.warianty())))
 
     if args.adres:
         functions.sprawdz_adres(args.adres)

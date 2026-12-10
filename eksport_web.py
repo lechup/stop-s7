@@ -4,21 +4,29 @@ Strona jest statyczna — zadnego backendu. Cale dane po zaokragleniu wspolrzedn
 i kompresji waza ok. 300 kB, wiec nie ma po co siegac po kafelki wektorowe:
 przegladarka bierze zwykly GeoJSON.
 
-Powstaja dwie rzeczy:
+Kazde wydanie STES dostaje wlasny katalog docs/dane/stes-RRRR.MM.DD/:
 
-  docs/dane/wariant-X.geojson  — korytarz, budynki i adresy jednego wariantu,
-                                 rozroznione polem "warstwa"
-  docs/dane/adresy-index.json  — indeks do wyszukiwarki: dla kazdego adresu
-                                 odleglosc i strefa we WSZYSTKICH wariantach
+  wariant-X.geojson          — korytarz, budynki i adresy jednego wariantu,
+                               rozroznione polem "warstwa"
+  wariant-X-dzialki.geojson  — dzialki do 200 m od drogi, wczytywane leniwie
+  adresy-index.json          — indeks do wyszukiwarki: dla kazdego adresu
+                               odleglosc i strefa we WSZYSTKICH wariantach
+  dzialki-index.json         — to samo dla dzialek
+  miary.json                 — miary terenowe do panelu
+
+a docs/dane/wersje.json spisuje wydania dla strony; najnowsze jest domyslne.
 
 Indeks jest osobny, bo warstwa "adresy" kazdego wariantu obejmuje tylko jego
 wlasne otoczenie — zeby odpowiedziec "jak to wyglada u mnie we wszystkich
 wariantach", trzeba policzyc kazdy adres wzgledem kazdego korytarza.
 
 Uruchomienie:
-    .venv/bin/python eksport_web.py
+    .venv/bin/python eksport_web.py                   # wszystkie policzone wydania
+    .venv/bin/python eksport_web.py --stes 2025.11.03 # jedno wydanie
 """
 
+import argparse
+import glob
 import json
 import os
 
@@ -28,8 +36,8 @@ import shapely
 import consts
 from consts import nazwa_rodzaju
 import functions
-
-KATALOG = "docs/dane"
+import geometria
+import wersje
 # Promien indeksu wyszukiwarki. Wiekszy niz raportowe 200 m, zeby ktos mieszkajacy
 # tuz za granica strefy dostal konkretna liczbe zamiast "nie znaleziono" —
 # komunikatu nieodroznialnego od literowki.
@@ -123,7 +131,7 @@ MIARA_WARSTWY = {
 def zapisz_miary():
   """Miary terenowe wszystkich wariantow w jednym malym pliku."""
   import pandas as pd
-  sciezka = "{}/podsumowanie.csv".format(functions.KATALOG_WYNIKOW)
+  sciezka = functions.sciezka_podsumowania()
   if not os.path.exists(sciezka):
     return 0
   tabela = pd.read_csv(sciezka)
@@ -145,10 +153,7 @@ def zapisz_miary():
       if kolumna in wiersz and pd.notna(wiersz[kolumna]):
         strefy[strefa] = int(wiersz[kolumna])
     wynik["dzialki_w_strefach"][wiersz["wariant"]] = strefy
-  return zapisz_json("{}/miary.json".format(KATALOG), wynik)
-
-
-_gminy = None
+  return zapisz_json(os.path.join(wersje.katalog_strony(), "miary.json"), wynik)
 
 
 def gminy():
@@ -158,19 +163,18 @@ def gminy():
   nazwa warstwy CAD, uchwyt obiektu w DXF i slowo "SOLID"), a przy terenach
   zalewowych nie ma nawet tego. Gmina i kilometraz to jedyne konkrety, jakimi
   da sie taka plame opisac — i akurat te, ktorych ktos szuka, czytajac mape."""
-  global _gminy
   import geopandas as gpd
-  if _gminy is None:
+  pamiec = wersje.podreczna("gminy")
+  if "gminy" not in pamiec:
     try:
-      gdf = gpd.read_file("warianty/kontekst.gpkg", layer="gminy")
+      gdf = gpd.read_file(functions.plik_kontekstu(), layer="gminy")
       gdf = gdf.to_crs(consts.CRS_METRYCZNY)
       gdf["geometry"] = shapely.make_valid(gdf.geometry.values)
-      _gminy = gdf[["JPT_NAZWA", "geometry"]].rename(columns={"JPT_NAZWA": "gmina"})
+      pamiec["gminy"] = gdf[["JPT_NAZWA", "geometry"]].rename(
+          columns={"JPT_NAZWA": "gmina"})
     except Exception:
-      _gminy = False
-  # Jawne porownanie, bo GeoDataFrame nie da sie uzyc jako warunku ("truth
-  # value is ambiguous") — "or None" wywalaloby caly eksport.
-  return None if _gminy is False else _gminy
+      pamiec["gminy"] = None
+  return pamiec["gminy"]
 
 
 def dopisz_gminy(geometrie):
@@ -198,7 +202,7 @@ def warstwy_kontekstowe(korytarz, wariant=None, postep=print):
   obiekty = []
   for warstwa, opis in KONTEKST.items():
     try:
-      gdf = gpd.read_file("warianty/kontekst.gpkg", layer=warstwa)
+      gdf = gpd.read_file(functions.plik_kontekstu(), layer=warstwa)
     except Exception:
       continue
     gdf = gdf.to_crs(consts.CRS_METRYCZNY)
@@ -308,15 +312,13 @@ def warstwa_dzialek(wariant, warstwy, postep=print):
 # dalej jest bez znaczenia, a indeks by spuchl.
 PROMIEN_KILOMETRAZU = 200
 
-_kilometraz = {}
-
-
 def punkty_kilometrazu(wariant):
   """Punkty kilometrazu co 100 m wraz z etykieta (np. '7+300')."""
   import geopandas as gpd
+  _kilometraz = wersje.podreczna("kilometraz")
   if wariant not in _kilometraz:
     try:
-      gdf = gpd.read_file("warianty/wariant-{}.gpkg".format(wariant),
+      gdf = gpd.read_file(geometria.sciezka(wariant),
                           layer="kilometraz_100m").to_crs(consts.CRS_METRYCZNY)
       gdf = gdf[gdf["Text"].notna()]
       _kilometraz[wariant] = gdf.reset_index(drop=True)
@@ -357,7 +359,7 @@ def indeks_dzialek(korytarze, postep=print):
   import geopandas as gpd
   zebrane = {}
   for wariant, korytarz in korytarze.items():
-    gdf = gpd.read_file("warianty/wariant-{}.gpkg".format(wariant), layer="dzialki")
+    gdf = gpd.read_file(geometria.sciezka(wariant), layer="dzialki")
     gdf = gdf.to_crs(consts.CRS_METRYCZNY)
     gdf["geometry"] = shapely.make_valid(gdf.geometry.values)
 
@@ -406,7 +408,7 @@ def indeks_dzialek(korytarze, postep=print):
 
 def warstwy_wariantu(wariant):
   """Warstwy jednego wariantu w jednym GeoJSON-ie, z polem 'warstwa'."""
-  sciezka = "raporty/wariant-{}-slad.gpkg".format(wariant)
+  sciezka = functions.sciezka_sladu(wariant)
   obiekty = []
   for warstwa in ("korytarz", "lacznice", "budynki", "adresy"):
     try:
@@ -467,7 +469,7 @@ def indeks_adresow(korytarze, powierzchnie, lacznice):
     punkt = rekord.geometry
     punkty.append(punkt)
     pomiary = []
-    for wariant in consts.VARIANTS:
+    for wariant in korytarze:
       od_korytarza = shapely.distance(punkt, korytarze[wariant])
       powierzchnia = powierzchnie.get(wariant)
       od_powierzchni = (shapely.distance(punkt, powierzchnia)
@@ -492,7 +494,7 @@ def indeks_adresow(korytarze, powierzchnie, lacznice):
 
   # Kilometraz liczymy hurtem na wariant: 14 tys. adresow razy szesc wariantow
   # to za duzo, zeby pytac o kazdy obiekt osobno.
-  for numer, wariant in enumerate(consts.VARIANTS):
+  for numer, wariant in enumerate(korytarze):
     w_zasiegu = [wiersz[6][numer][0] <= PROMIEN_KILOMETRAZU
                  for wiersz in wiersze]
     etykiety = [None] * len(wiersze)
@@ -503,16 +505,18 @@ def indeks_adresow(korytarze, powierzchnie, lacznice):
   return wiersze
 
 
-if __name__ == "__main__":
-  os.makedirs(KATALOG, exist_ok=True)
+def eksportuj(postep=print):
+  """Dane strony dla biezacego wydania STES. Zwraca liczbe zapisanych bajtow."""
+  katalog = wersje.katalog_strony()
+  os.makedirs(katalog, exist_ok=True)
 
   korytarze, powierzchnie, lacznice, zasiegi = {}, {}, {}, {}
 
   razem = 0
-  for wariant in consts.VARIANTS:
-    sciezka = "raporty/wariant-{}-slad.gpkg".format(wariant)
+  for wariant in wersje.warianty():
+    sciezka = functions.sciezka_sladu(wariant)
     if not os.path.exists(sciezka):
-      print("  pomijam wariant {} — brak {}".format(wariant, sciezka))
+      postep("  pomijam wariant {} — brak {}".format(wariant, sciezka))
       continue
     warstwy = gpd.read_file(sciezka, layer="korytarz")
     korytarze[wariant] = shapely.union_all(warstwy.geometry.values)
@@ -533,43 +537,96 @@ if __name__ == "__main__":
 
     zbior = warstwy_wariantu(wariant)
     korytarz = zasiegi[wariant]
-    zbior["features"].extend(warstwy_kontekstowe(korytarz, wariant))
-    rozmiar = zapisz_json("{}/wariant-{}.geojson".format(KATALOG, wariant), zbior)
+    zbior["features"].extend(warstwy_kontekstowe(korytarz, wariant, postep))
+    rozmiar = zapisz_json(
+        os.path.join(katalog, "wariant-{}.geojson".format(wariant)), zbior)
 
     # Dzialki osobno i wczytywane leniwie: sa najwieksza warstwa, a do pytania
     # "czy moj dom jest zajety" niepotrzebne. Trzymanie ich w glownym pliku
     # podnosilo wejscie na strone z ~200 kB do ~460 kB.
-    dzialki = warstwa_dzialek(wariant, functions.warstwy_z_pliku(wariant))
+    dzialki = warstwa_dzialek(wariant, functions.warstwy_z_pliku(wariant), postep)
     if dzialki:
       rozmiar += zapisz_json(
-          "{}/wariant-{}-dzialki.geojson".format(KATALOG, wariant),
+          os.path.join(katalog, "wariant-{}-dzialki.geojson".format(wariant)),
           {"type": "FeatureCollection", "features": dzialki})
     razem += rozmiar
-    print("  wariant {}: {:.0f} kB".format(wariant, rozmiar / 1024))
+    postep("  wariant {}: {:.0f} kB".format(wariant, rozmiar / 1024))
 
-  print("\nIndeks działek:")
-  wpisy = indeks_dzialek(zasiegi)
-  rozmiar = zapisz_json("{}/dzialki-index.json".format(KATALOG), {
-      "warianty": consts.VARIANTS,
+  if not korytarze:
+    postep("  brak policzonych sladow — najpierw ./uruchom.sh --stes {}".format(
+        wersje.biezaca()))
+    return 0
+
+  postep("\nIndeks działek:")
+  wpisy = indeks_dzialek(zasiegi, postep)
+  rozmiar = zapisz_json(os.path.join(katalog, "dzialki-index.json"), {
+      "warianty": list(korytarze),
       "promien": PROMIEN_INDEKSU,
       "dzialki": [[teryt] + dane for teryt, dane in sorted(wpisy.items())],
   })
   razem += rozmiar
-  print("  {} działek, {:.0f} kB".format(len(wpisy), rozmiar / 1024))
+  postep("  {} działek, {:.0f} kB".format(len(wpisy), rozmiar / 1024))
 
   rozmiar = zapisz_miary()
   if rozmiar:
     razem += rozmiar
-    print("\nMiary terenowe do panelu: {:.0f} kB".format(rozmiar / 1024))
+    postep("\nMiary terenowe do panelu: {:.0f} kB".format(rozmiar / 1024))
 
-  print("\nIndeks wyszukiwarki (promien {} m):".format(PROMIEN_INDEKSU))
+  postep("\nIndeks wyszukiwarki (promien {} m):".format(PROMIEN_INDEKSU))
   wiersze = indeks_adresow(korytarze, powierzchnie, lacznice)
-  rozmiar = zapisz_json("{}/adresy-index.json".format(KATALOG), {
-      "warianty": consts.VARIANTS,
+  rozmiar = zapisz_json(os.path.join(katalog, "adresy-index.json"), {
+      "warianty": list(korytarze),
       "progi": consts.STREFY,
       "promien": PROMIEN_INDEKSU,
       "adresy": wiersze,
   })
   razem += rozmiar
-  print("  {} adresow, {:.0f} kB".format(len(wiersze), rozmiar / 1024))
-  print("\nRazem {:.1f} MB w {}/".format(razem / 1048576, KATALOG))
+  postep("  {} adresow, {:.0f} kB".format(len(wiersze), rozmiar / 1024))
+  postep("\nRazem {:.1f} MB w {}/".format(razem / 1048576, katalog))
+  return razem
+
+
+def zapisz_spis_wersji():
+  """docs/dane/wersje.json — wydania, ktore strona umie pokazac.
+
+  Spis powstaje z tego, co faktycznie lezy w docs/dane/, a nie z tego, co
+  wlasnie eksportowalismy: eksport jednego wydania nie moze wymazac ze strony
+  pozostalych. Najnowsze jest domyslne."""
+  spis = []
+  for sciezka in sorted(glob.glob(os.path.join(wersje.STRONA,
+                                               wersje.PRZEDROSTEK + "*"))):
+    wersja = os.path.basename(sciezka)[len(wersje.PRZEDROSTEK):]
+    indeks = os.path.join(sciezka, "adresy-index.json")
+    if not wersje.WZORZEC.match(wersja) or not os.path.exists(indeks):
+      continue
+    with open(indeks, encoding="utf-8") as plik:
+      warianty = json.load(plik)["warianty"]
+    spis.append({"id": wersja, "katalog": os.path.basename(sciezka),
+                 "nazwa": wersje.czytelna(wersja), "warianty": warianty})
+  if not spis:
+    return None
+  # Od najnowszego — w tej kolejnosci strona je wyswietla.
+  spis.sort(key=lambda w: w["id"], reverse=True)
+  zapisz_json(wersje.SPIS_STRONY, {"domyslna": spis[0]["id"], "wersje": spis})
+  return spis
+
+
+parser = argparse.ArgumentParser(description="Dane mapy dla GitHub Pages.")
+parser.add_argument("--stes", metavar="WERSJA", action="append",
+                    help="Wydanie STES do eksportu (mozna podac kilka razy); "
+                         "domyslnie wszystkie policzone")
+
+if __name__ == "__main__":
+  args = parser.parse_args()
+  wybrane = args.stes or wersje.policzone()
+  if not wybrane:
+    raise SystemExit("Brak policzonych wydan w {}/ — najpierw ./uruchom.sh".format(
+        wersje.WYNIKI))
+  for wersja in wybrane:
+    wersje.ustaw(wersja)
+    print("Wydanie STEŚ {}:".format(wersja))
+    eksportuj()
+    print()
+  spis = zapisz_spis_wersji()
+  print("Spis wydań na stronie: {} (domyślne {})".format(
+      ", ".join(w["id"] for w in spis), spis[0]["id"]))

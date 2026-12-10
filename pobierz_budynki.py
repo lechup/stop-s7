@@ -4,8 +4,15 @@ Punkt adresowy PRG to wspolrzedna, a nie obrys budynku — dom moze stac kilka
 metrow od punktu. Obrysy z ewidencji gruntow i budynkow pozwalaja liczyc
 trafienia po rzeczywistym ksztalcie budynku.
 
-Zakres: wspolny korytarz wszystkich wariantow poszerzony o najdalsza strefe
-(200 m), czyli dokladnie tyle, ile potrzeba do wypelnienia calej tabeli wynikow.
+Zakres: wspolny korytarz wszystkich wariantow WSZYSTKICH policzonych wydan STES,
+razem z lacznicami wezlow, poszerzony o najdalsza strefe (200 m) — czyli
+dokladnie tyle, ile potrzeba do wypelnienia calej tabeli wynikow kazdego
+wydania. Jeden plik budynkow na wszystkie wydania, zeby roznice miedzy nimi
+wynikaly ze zmiany trasy, a nie ze zmiany ewidencji.
+
+Lacznice sa w zasiegu, bo odleglosci licza sie takze od nich. Pierwsze
+pobranie (wrzesien 2026) bralo sam korytarz i w pasie 200 m od lacznic,
+a poza nim, brakowalo budynkow: w wariancie A 241 adresow PRG i 13 budynkow.
 Odpytujemy prostokatem opisanym na tym obszarze (filtr WFS ma byc krotki
 i prosty), a do wlasciwego ksztaltu przycinamy juz lokalnie.
 
@@ -20,6 +27,7 @@ Uruchomienie:
 """
 
 import argparse
+import glob
 import os
 import re
 import sys
@@ -33,6 +41,7 @@ import pandas as pd
 import shapely
 
 import consts
+import wersje
 
 SERWIS = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/EGIB/WFS/UslugaZbiorcza"
 WARSTWA = "ms:budynki"
@@ -47,22 +56,23 @@ LIMIT_CZASU = 300      # [s]; pierwsze zadanie potrafi isc ponad 100 s
 KATALOG = "budynki"
 KATALOG_STRON = os.path.join(KATALOG, "strony")
 WYNIK = os.path.join(KATALOG, "budynki.gpkg")
-KATALOG_SLADOW = "raporty"
-
-
 def korytarz():
-  """Wspolny korytarz wszystkich wariantow, poszerzony o najdalsza strefe."""
+  """Korytarz i lacznice wszystkich wydan i wariantow + najdalsza strefa."""
   slady = []
-  for wariant in consts.VARIANTS:
-    sciezka = "{}/wariant-{}-slad.gpkg".format(KATALOG_SLADOW, wariant)
-    if not os.path.exists(sciezka):
-      continue
-    warstwy = gpd.read_file(sciezka, layer="korytarz")
-    slady.append(shapely.union_all(warstwy.geometry.values))
+  for wersja in wersje.policzone():
+    katalog = wersje.katalog_wynikow(wersja)
+    for sciezka in sorted(glob.glob(os.path.join(katalog, "wariant-*-slad.gpkg"))):
+      for warstwa in ("korytarz", "lacznice"):
+        try:
+          warstwy = gpd.read_file(sciezka, layer=warstwa)
+        except Exception:
+          continue      # wariant bez lacznic
+        slady.append(shapely.union_all(warstwy.geometry.values))
+    print("  slady wydania {}".format(wersja))
   if not slady:
     raise SystemExit(
-        "Brak plikow {}/wariant-*-slad.gpkg — policz najpierw slady:\n"
-        "  ./uruchom.sh".format(KATALOG_SLADOW))
+        "Brak plikow {}/{}*/wariant-*-slad.gpkg — policz najpierw slady:\n"
+        "  ./uruchom.sh".format(wersje.WYNIKI, wersje.PRZEDROSTEK))
   return shapely.buffer(shapely.union_all(slady), max(consts.STREFY))
 
 
@@ -219,7 +229,7 @@ if __name__ == "__main__":
 
   obszar = korytarz()
   granice = shapely.bounds(obszar)
-  print("Korytarz wszystkich wariantow + {} m:".format(max(consts.STREFY)))
+  print("Korytarz wszystkich wydan i wariantow + {} m:".format(max(consts.STREFY)))
   print("  powierzchnia {:.1f} km2, prostokat odpytania {:.1f} km2".format(
       shapely.area(obszar) / 1e6,
       (granice[2] - granice[0]) * (granice[3] - granice[1]) / 1e6))

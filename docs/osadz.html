@@ -135,6 +135,11 @@
 
 <div class="generator">
   <div class="pola">
+    <label>Wydanie materiałów STEŚ
+      <select id="wydanie">
+        <option value="">najnowsze — zmienia się samo</option>
+      </select>
+    </label>
     <label>Wariant na starcie
       <select id="wariant">
         <option value="A">A</option><option value="B">B</option>
@@ -196,10 +201,19 @@ w każdym linku — także takim wysłanym mailem czy wklejonym na Facebooka.</p
   <tr><td><code>?embed=1</code></td><td>—</td>
       <td>widok kompaktowy: znika panel boczny, zostaje mapa, przełącznik
       wariantu i link do pełnej wersji.</td></tr>
+  <tr><td><code>?stes=</code></td><td>data wydania, np.
+      <code>2025.11.03</code></td>
+      <td>przypina wydanie materiałów STEŚ. Bez tego mapa pokazuje zawsze
+      najnowsze — także wtedy, gdy ukaże się kolejne, już po wklejeniu
+      kodu. Gdy adres ma też wycinek po <code>#</code>, wydanie musi stać
+      i tam — generator robi to sam.</td></tr>
   <tr><td><code>#A/14/49.95/19.93</code></td><td>wariant / przybliżenie /
       szerokość / długość</td>
       <td>wycinek mapy na starcie. Ten sam zapis dostajesz w pasku adresu,
       kiedy przesuwasz mapę — wystarczy skopiować.</td></tr>
+  <tr><td><code>#2025.11.03/A/14/…</code></td><td>wydanie przed wariantem</td>
+      <td>to samo na starszym wydaniu STEŚ; strona dopisuje je sama, kiedy
+      ktoś wybierze inne niż najnowsze.</td></tr>
   <tr><td><code>#A/17/…/Osterwy|41P|Kraków</code></td><td>ulica|numer|miejscowość</td>
       <td>link otwierający się na konkretnym adresie z wynikiem wyszukiwania.</td></tr>
   <tr><td><code>#A/17/…/d:120609_2.0004.206/1</code></td><td><code>d:</code> i TERYT</td>
@@ -226,14 +240,20 @@ to informacja o tym, gdzie ktoś mieszka, i nie ma powodu, żeby do nas trafiał
 </div>
 
 <script>
-const pola = ["wariant", "motyw", "tryb", "szerokosc", "wysokosc"]
+const pola = ["wydanie", "wariant", "motyw", "tryb", "szerokosc", "wysokosc"]
   .reduce((mapa, id) => (mapa[id] = document.getElementById(id), mapa), {});
 const zachowajWidok = document.getElementById("zachowaj-widok");
 const ramka = document.getElementById("podglad");
 const poleKodu = document.getElementById("kod");
 
 // Podglad startuje na calym korytarzu; dalej idzie za tym, co ustawi czlowiek.
-let widok = "#A/11/49.9500/19.9300";
+// Trzymamy sam wycinek (/przyblizenie/szerokosc/dlugosc) — wydanie i wariant
+// biora sie z pol formularza.
+let widok = "/11/49.9500/19.9300";
+// Ten sam zapis stanu, co na mapie: opcjonalne wydanie, wariant, wycinek.
+const WZOR_STANU =
+  /^#(?:(\d{4}\.\d{2}\.\d{2})\/)?([A-Z0-9]{1,3})(\/\d+(?:\.\d+)?\/-?\d+\.?\d*\/-?\d+\.?\d*)/;
+let spisWydan = null;
 
 function adresBazowy() {
   return new URL("index.html", location.href).href;
@@ -247,7 +267,16 @@ function adresOsadzenia(zWidokiem) {
   // widok do calego korytarza — inaczej kazde osadzenie mialoby na sztywno
   // wspolrzedne z podgladu, takze wtedy, gdy nikt o to nie prosil.
   if (!zWidokiem) pytanie.push("wariant=" + pola.wariant.value);
-  const hash = zWidokiem ? "#" + pola.wariant.value + widok.slice(2) : "";
+  // Wydanie przypinamy tylko na zyczenie — domyslnie osadzenie idzie za
+  // najnowszymi materialami, takze tymi, ktore ukaza sie po wklejeniu kodu.
+  if (pola.wydanie.value) pytanie.push("stes=" + pola.wydanie.value);
+  // Z przypietym wycinkiem wydanie idzie takze w hashu: mapa czyta ?stes=
+  // tylko wtedy, gdy hash nie niesie stanu, a hash bez wydania znaczy
+  // "najnowsze".
+  const hash = zWidokiem
+    ? "#" + (pola.wydanie.value ? pola.wydanie.value + "/" : "") +
+      pola.wariant.value + widok
+    : "";
   return adresBazowy() + (pytanie.length ? "?" + pytanie.join("&") : "") + hash;
 }
 
@@ -276,7 +305,12 @@ function odswiezKod() {
 
 function odswiez() { odswiezPodglad(); odswiezKod(); }
 
-Object.values(pola).forEach(p => p.addEventListener("input", odswiez));
+// Zmiana wydania ma wlasna obsluge nizej: najpierw lista wariantow, potem
+// podglad — inaczej ramka wczytywalaby sie dwa razy, raz z wariantem, ktorego
+// wybrane wydanie moze nie miec.
+Object.entries(pola).forEach(([id, p]) => {
+  if (id !== "wydanie") p.addEventListener("input", odswiez);
+});
 zachowajWidok.addEventListener("change", odswiezKod);
 
 // Podglad jest z tej samej domeny, wiec mozemy odczytac jego stan widoku —
@@ -284,10 +318,10 @@ zachowajWidok.addEventListener("change", odswiezKod);
 // komus przepisywac wspolrzedne z paska adresu.
 setInterval(() => {
   try {
-    const h = ramka.contentWindow.location.hash;
-    if (h && h !== widok && /^#[A-F]\//.test(h)) {
-      widok = h;
-      const wariantZPodgladu = h.slice(1, 2);
+    const m = WZOR_STANU.exec(ramka.contentWindow.location.hash);
+    if (m && (m[3] !== widok || m[2] !== pola.wariant.value)) {
+      widok = m[3];
+      const wariantZPodgladu = m[2];
       if (wariantZPodgladu !== pola.wariant.value) {
         pola.wariant.value = wariantZPodgladu;
         ramka.dataset.adres = adresOsadzenia(true);
@@ -312,6 +346,36 @@ document.getElementById("kopiuj").addEventListener("click", async () => {
   }
   setTimeout(() => { potwierdzenie.textContent = ""; }, 2500);
 });
+
+// Warianty zaleza od wydania — nowe moze miec ich inny zestaw.
+function odswiezWarianty() {
+  if (!spisWydan) return;
+  const wydanie = spisWydan.wersje.find(
+      w => w.id === (pola.wydanie.value || spisWydan.domyslna));
+  const poprzedni = pola.wariant.value;
+  pola.wariant.innerHTML = "";
+  for (const w of wydanie.warianty) {
+    const opcja = document.createElement("option");
+    opcja.value = opcja.textContent = w;
+    pola.wariant.appendChild(opcja);
+  }
+  pola.wariant.value = wydanie.warianty.includes(poprzedni)
+    ? poprzedni : wydanie.warianty[0];
+}
+
+pola.wydanie.addEventListener("input", () => { odswiezWarianty(); odswiez(); });
+
+fetch("dane/wersje.json").then(r => r.json()).then(spis => {
+  spisWydan = spis;
+  for (const w of spis.wersje) {
+    const opcja = document.createElement("option");
+    opcja.value = w.id;
+    opcja.textContent = "z " + w.nazwa + (w.id === spis.domyslna ? " (dziś najnowsze)" : "");
+    pola.wydanie.appendChild(opcja);
+  }
+  odswiezWarianty();
+  odswiez();
+}).catch(() => { /* zostaja warianty z markupu i wydanie najnowsze */ });
 
 odswiez();
 </script>

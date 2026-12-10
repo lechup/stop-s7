@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>S7 — warianty przebiegu a domy i działki</title>
-<meta name="description" content="Które domy i działki leżą w śladzie planowanej S7 — mapa wariantów A–F, wyszukiwarka adresu i działki ewidencyjnej.">
+<meta name="description" content="Które domy i działki leżą w śladzie planowanej S7 — mapa wariantów przebiegu z kolejnych wydań materiałów STEŚ, wyszukiwarka adresu i działki ewidencyjnej.">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   /* Motyw jasny jest podstawa; ciemny nadpisuje tylko to, co musi.
@@ -66,6 +66,11 @@
                      border: 1px solid var(--ramka); background: var(--pole); border-radius: 6px; }
   .warianty button[aria-pressed="true"] { background: var(--akcent); color: var(--na-akcencie);
                                           border-color: var(--akcent); }
+  #wydanie { margin-bottom: 8px; }
+  #wybor-wydania { font: inherit; color: var(--tekst); background: var(--pole);
+                   border: 1px solid var(--ramka); border-radius: 6px; padding: 2px 4px; }
+  #uwaga-wydania { margin: 0 0 8px; padding: 6px 8px; border-left: 3px solid var(--tunel);
+                   background: var(--pole); }
   label.przelacznik { display: flex; align-items: center; gap: 8px; padding: 3px 0;
                       font-size: 14px; cursor: pointer; }
   #szukaj, #szukaj-dzialki { width: 100%; padding: 9px 10px; font-size: 14px; border: 1px solid var(--ramka);
@@ -179,6 +184,7 @@
 <div id="uklad">
   <div id="pasek-osadzenia">
     <strong>S7 — warianty a domy i działki</strong>
+    <span class="uwaga" id="wydanie-osadzenia"></span>
     <span class="rozpychacz"></span>
     <a id="pelna-wersja" href="index.html" target="_blank" rel="noopener">
       pełna mapa i wyszukiwarka ↗</a>
@@ -211,6 +217,10 @@
 
     <div class="sekcja">
       <h2>Wariant</h2>
+      <p class="info" id="wydanie">wydanie materiałów STEŚ z
+        <span id="opis-wydania"></span><select id="wybor-wydania" hidden
+        aria-label="Wydanie materiałów STEŚ"></select></p>
+      <p class="uwaga" id="uwaga-wydania" hidden></p>
       <div class="warianty" id="warianty"></div>
       <p class="info" id="opis-wariantu" style="margin-top:8px"></p>
     </div>
@@ -372,7 +382,25 @@ if (window.matchMedia) {
 
 odswiezPrzyciskMotywu();
 
-const WARIANTY = ["A", "B", "C", "D", "E", "F"];
+// Wydania materialow STES. Kazde ma wlasny katalog danych i wlasna liste
+// wariantow (nowe wydanie moze jakis dodac albo usunac), wiec spis czytamy,
+// zanim cokolwiek pokazemy. Domyslne jest najnowsze; starsze trzeba wybrac
+// jawnie i dopiero wtedy wydanie trafia do linku — link bez niego idzie
+// zawsze za najnowszymi materialami.
+let SPIS_WYDAN = null;       // dane/wersje.json
+let wydanieAktywne = null;   // np. "2025.11.03"
+let WARIANTY = [];           // warianty aktywnego wydania
+// Rosnie przy kazdej zmianie wydania. Odpowiedz, ktora przyjdzie po zmianie,
+// nalezy do poprzedniego wydania i nie moze nadpisac biezacych danych.
+let pokolenieWydania = 0;
+
+function opisWydania(id) {
+  return SPIS_WYDAN.wersje.find(w => w.id === id);
+}
+
+function daneWydania(plik) {
+  return "dane/" + opisWydania(wydanieAktywne).katalog + "/" + plik;
+}
 
 // Rodzaj budynku wg KŚT w EGiB (atrybut EGB_RodzajWgKST). Rozwijamy w popupie,
 // bo sama litera nic nie mówi — a różnica między szkołą a stodołą jest tu
@@ -411,18 +439,22 @@ let indeks = null;          // leniwie wczytywany indeks adresow
 let indeksWczytywany = null;
 
 // Widok w adresie URL: #A/15/49.9512/19.9321 — zeby dalo sie podeslac komus
-// link prosto na swoja ulice.
+// link prosto na swoja ulice. Starsze wydanie STES dochodzi z przodu:
+// #2025.11.03/A/15/49.9512/19.9321.
+const WZOR_STANU =
+  /^#(?:(\d{4}\.\d{2}\.\d{2})\/)?([A-Z0-9]{1,3})\/(\d+(?:\.\d+)?)\/(-?\d+\.?\d*)\/(-?\d+\.?\d*)(?:\/(.+))?$/;
+
 function zStanuUrl() {
-  // Piaty segment jest opcjonalny — starsze linki bez niego dzialaja. Adres
-  // zapisujemy wprost, dzialke z przedrostkiem "d:", bo identyfikator TERYT
-  // sam z siebie wyglada jak numer i nie dalo by sie ich odroznic.
-  const m = /^#([A-F])\/(\d+(?:\.\d+)?)\/(-?\d+\.?\d*)\/(-?\d+\.?\d*)(?:\/(.+))?$/
-    .exec(location.hash);
+  // Wydanie i ostatni segment sa opcjonalne — starsze linki bez nich dzialaja
+  // i otwieraja sie na najnowszym wydaniu. Adres zapisujemy wprost, dzialke
+  // z przedrostkiem "d:", bo identyfikator TERYT sam z siebie wyglada jak
+  // numer i nie dalo by sie ich odroznic.
+  const m = WZOR_STANU.exec(location.hash);
   if (!m) return null;
-  const wybor = m[5] ? decodeURIComponent(m[5]) : null;
+  const wybor = m[6] ? decodeURIComponent(m[6]) : null;
   const dzialka = wybor && wybor.startsWith("d:") ? wybor.slice(2) : null;
-  return { wariant: m[1], zoom: parseFloat(m[2]),
-           srodek: [parseFloat(m[3]), parseFloat(m[4])],
+  return { wydanie: m[1] || null, wariant: m[2], zoom: parseFloat(m[3]),
+           srodek: [parseFloat(m[4]), parseFloat(m[5])],
            adres: dzialka ? null : wybor, dzialka: dzialka };
 }
 
@@ -676,13 +708,16 @@ let miary = null;
 
 async function wczytajMiary() {
   if (miary) return miary;
+  const pokolenie = pokolenieWydania;
+  let wynik;
   try {
-    const odpowiedz = await fetch("dane/miary.json");
-    miary = await odpowiedz.json();
+    const odpowiedz = await fetch(daneWydania("miary.json"));
+    wynik = await odpowiedz.json();
   } catch (blad) {
-    miary = { kolejnosc: [], przy_warstwie: {}, warianty: {},
+    wynik = { kolejnosc: [], przy_warstwie: {}, warianty: {},
               dzialki_w_strefach: {} };
   }
+  if (pokolenie === pokolenieWydania) miary = wynik;
   return miary;
 }
 
@@ -941,17 +976,25 @@ function opisObiektu(p) {
          '<br><span class="uwaga">PRG, wariant ' + wariantAktywny + "</span>";
 }
 
+// Numer ostatniego wywolania pokazWariant. Plik wariantu przychodzi po
+// sieci, a w tym czasie ktos moze kliknac inny wariant albo wydanie — wtedy
+// spozniona odpowiedz nie moze juz nic narysowac.
+let ostatniPokaz = 0;
+
 async function pokazWariant(wariant) {
+  const numer = ++ostatniPokaz;
   wariantAktywny = wariant;
   document.querySelectorAll("#warianty button").forEach(b =>
     b.setAttribute("aria-pressed", String(b.textContent === wariant)));
 
-  if (!wczytane[wariant]) {
-    const odpowiedz = await fetch("dane/wariant-" + wariant + ".geojson");
+  const klucz = wydanieAktywne + "/" + wariant;
+  if (!wczytane[klucz]) {
+    const odpowiedz = await fetch(daneWydania("wariant-" + wariant + ".geojson"));
     if (!odpowiedz.ok) { alert("Nie udało się wczytać danych wariantu " + wariant); return; }
-    wczytane[wariant] = await odpowiedz.json();
+    wczytane[klucz] = await odpowiedz.json();
   }
-  const dane = wczytane[wariant];
+  if (numer !== ostatniPokaz) return;
+  const dane = wczytane[klucz];
   Object.values(podgrupy).forEach(strefy =>
     Object.values(strefy).forEach(g => g.clearLayers()));
   // clearLayers usunelo podgrupy rodzajow razem z zawartoscia — zerujemy indeks.
@@ -1028,8 +1071,12 @@ function odswiezOpis() {
 async function wczytajIndeks() {
   if (indeks) return indeks;
   if (!indeksWczytywany) {
-    indeksWczytywany = fetch("dane/adresy-index.json")
-      .then(r => r.json()).then(d => { indeks = d; odswiezOpis(); return d; });
+    const pokolenie = pokolenieWydania;
+    indeksWczytywany = fetch(daneWydania("adresy-index.json"))
+      .then(r => r.json()).then(d => {
+        if (pokolenie === pokolenieWydania) { indeks = d; odswiezOpis(); }
+        return d;
+      });
   }
   return indeksWczytywany;
 }
@@ -1043,7 +1090,7 @@ function tabelaDlaAdresu(wiersz) {
              "<th>strefa</th><th>km</th></tr>";
   wiersz[6].forEach((para, i) => {
     const [odleglosc, kod] = para;
-    const wariant = WARIANTY[i];
+    const wariant = indeks.warianty[i];
     html += "<tr><td>" + wariant +
       '</td><td class="odl">' + odleglosc + " m</td><td>" +
       '<span class="znacznik" style="background:' + (BARWY_HEX[kod] || "#999") + '"></span>' +
@@ -1084,8 +1131,12 @@ let indeksDzialekWczytywany = null;
 async function wczytajIndeksDzialek() {
   if (indeksDzialek) return indeksDzialek;
   if (!indeksDzialekWczytywany) {
-    indeksDzialekWczytywany = fetch("dane/dzialki-index.json")
-      .then(r => r.json()).then(d => { indeksDzialek = d; return d; });
+    const pokolenie = pokolenieWydania;
+    indeksDzialekWczytywany = fetch(daneWydania("dzialki-index.json"))
+      .then(r => r.json()).then(d => {
+        if (pokolenie === pokolenieWydania) indeksDzialek = d;
+        return d;
+      });
   }
   return indeksDzialekWczytywany;
 }
@@ -1147,11 +1198,13 @@ document.getElementById("szukaj-dzialki").addEventListener("input", (zdarz) => {
   czasomierzDzialek = setTimeout(() => szukajDzialki(zdarz.target.value.trim()), 180);
 });
 
-async function szukajDzialki(zapytanie) {
+async function szukajDzialki(zapytanie, cicho) {
   const pojemnik = document.getElementById("wyniki-dzialki");
   if (zapytanie.length < 2) { pojemnik.innerHTML = ""; return; }
   pojemnik.innerHTML = '<p class="info">Szukam…</p>';
   await wczytajIndeksDzialek();
+  // W miedzyczasie zmieniono wydanie — jego wyszukiwanie juz idzie.
+  if (!indeksDzialek) return;
 
   // Formy zapytania: pelny lub czesciowy TERYT, obreb z numerem albo sam numer.
   // Kolejnosci nie narzucamy — "Myślenice 2 107" i "32/2 P-96" znacza to samo
@@ -1177,8 +1230,10 @@ async function szukajDzialki(zapytanie) {
     return nr === male;
   }).slice(0, 40);
 
-  zdarzenieZbiorcze(trafienia.length ? "wyszukiwanie-dzialki" : "wyszukiwanie-dzialki-bez-wyniku",
-                    "Wyszukiwanie działki");
+  if (!cicho) {
+    zdarzenieZbiorcze(trafienia.length ? "wyszukiwanie-dzialki" : "wyszukiwanie-dzialki-bez-wyniku",
+                      "Wyszukiwanie działki");
+  }
 
   if (!trafienia.length) {
     pojemnik.innerHTML = '<p class="info">Nic nie pasuje. Indeks obejmuje tylko ' +
@@ -1196,7 +1251,7 @@ document.getElementById("szukaj").addEventListener("input", (zdarzenie) => {
   czasomierz = setTimeout(() => szukaj(zdarzenie.target.value.trim()), 180);
 });
 
-async function szukaj(zapytanie) {
+async function szukaj(zapytanie, cicho) {
   const pojemnik = document.getElementById("wyniki");
   if (zapytanie.length < 3) {
     pojemnik.innerHTML = "";
@@ -1207,6 +1262,7 @@ async function szukaj(zapytanie) {
   }
   pojemnik.innerHTML = '<p class="info">Szukam…</p>';
   await wczytajIndeks();
+  if (!indeks) return;
 
   const czesci = zapytanie.toLowerCase().split(/\s+/);
   const numer = /^\d/.test(czesci[czesci.length - 1]) ? czesci.pop() : null;
@@ -1221,8 +1277,10 @@ async function szukaj(zapytanie) {
 
   // Rozroznienie ma sens praktyczny: duzo pustych wyszukiwan znaczy, ze promien
   // indeksu jest za maly albo ludzie wpisuja adresy spoza obszaru.
-  zdarzenieZbiorcze(trafienia.length ? "wyszukiwanie" : "wyszukiwanie-bez-wyniku",
-                    trafienia.length ? "Wyszukiwanie" : "Wyszukiwanie bez wyniku");
+  if (!cicho) {
+    zdarzenieZbiorcze(trafienia.length ? "wyszukiwanie" : "wyszukiwanie-bez-wyniku",
+                      trafienia.length ? "Wyszukiwanie" : "Wyszukiwanie bez wyniku");
+  }
 
   if (!trafienia.length) {
     pojemnik.innerHTML = '<p class="info">Nic nie pasuje. Indeks obejmuje adresy do ' +
@@ -1236,16 +1294,95 @@ async function szukaj(zapytanie) {
 }
 
 const pojemnikWariantow = document.getElementById("warianty");
-WARIANTY.forEach(w => {
-  const przycisk = document.createElement("button");
-  przycisk.textContent = w;
-  przycisk.setAttribute("aria-pressed", String(w === wariantAktywny));
-  przycisk.addEventListener("click", () => {
-    zdarzenie("wariant-" + w, "Wariant " + w);
-    pokazWariant(w);
+
+function zbudujPrzyciskiWariantow() {
+  pojemnikWariantow.innerHTML = "";
+  // Liczba kolumn idzie za wydaniem — nowe moze miec inna liczbe wariantow.
+  pojemnikWariantow.style.gridTemplateColumns =
+    "repeat(" + Math.max(WARIANTY.length, 1) + ", 1fr)";
+  WARIANTY.forEach(w => {
+    const przycisk = document.createElement("button");
+    przycisk.textContent = w;
+    przycisk.setAttribute("aria-pressed", String(w === wariantAktywny));
+    przycisk.addEventListener("click", () => {
+      zdarzenie("wariant-" + w, "Wariant " + w);
+      pokazWariant(w);
+    });
+    pojemnikWariantow.appendChild(przycisk);
   });
-  pojemnikWariantow.appendChild(przycisk);
-});
+}
+
+function odswiezWyborWydania() {
+  const wybor = document.getElementById("wybor-wydania");
+  const opis = document.getElementById("opis-wydania");
+  const uwaga = document.getElementById("uwaga-wydania");
+  const aktywne = opisWydania(wydanieAktywne);
+  const najnowsze = opisWydania(SPIS_WYDAN.domyslna);
+  // Przy jednym wydaniu lista wyboru bylaby atrapa — zostaje sama data.
+  const wiele = SPIS_WYDAN.wersje.length > 1;
+  wybor.hidden = !wiele;
+  opis.hidden = wiele;
+  opis.textContent = aktywne.nazwa;
+  wybor.innerHTML = "";
+  for (const w of SPIS_WYDAN.wersje) {
+    const opcja = document.createElement("option");
+    opcja.value = w.id;
+    opcja.textContent = w.nazwa + (w.id === SPIS_WYDAN.domyslna ? " (najnowsze)" : "");
+    wybor.appendChild(opcja);
+  }
+  wybor.value = wydanieAktywne;
+
+  // Starsze wydanie mowimy wprost — ktos, kto wszedl z cudzego linku, nie
+  // moze wziac nieaktualnego przebiegu za obecny.
+  const starsze = wydanieAktywne !== SPIS_WYDAN.domyslna;
+  uwaga.hidden = !starsze;
+  uwaga.innerHTML = starsze
+    ? "To starsze wydanie materiałów. Najnowsze jest z " +
+      '<a href="#" id="do-najnowszego">' + najnowsze.nazwa + "</a>."
+    : "";
+  if (starsze) {
+    uwaga.querySelector("a").addEventListener("click", (z) => {
+      z.preventDefault();
+      zmienWydanie(SPIS_WYDAN.domyslna);
+    });
+  }
+  document.getElementById("wydanie-osadzenia").textContent =
+    starsze ? "STEŚ z " + aktywne.nazwa : "";
+}
+
+function ustawWydanie(id) {
+  wydanieAktywne = id;
+  WARIANTY = opisWydania(id).warianty;
+  pokolenieWydania++;
+  indeks = null; indeksWczytywany = null;
+  indeksDzialek = null; indeksDzialekWczytywany = null;
+  miary = null;
+  zbudujPrzyciskiWariantow();
+  odswiezWyborWydania();
+}
+
+async function zmienWydanie(id) {
+  if (id === wydanieAktywne || !opisWydania(id)) return;
+  zdarzenie("wydanie-" + id, "Wydanie STEŚ " + id);
+  ustawWydanie(id);
+  await pokazWariant(WARIANTY.includes(wariantAktywny) ? wariantAktywny : WARIANTY[0]);
+  // Odpowiedz wyszukiwarki dotyczy konkretnego wydania — ten sam dom moze
+  // w nowym lezec zupelnie gdzie indziej wzgledem trasy, wiec liczymy ja
+  // od nowa, zamiast zostawic tabelke ze starego.
+  if (adresWybrany) {
+    odtworzAdres(kluczAdresu(adresWybrany), false);
+  } else if (dzialkaWybrana) {
+    odtworzDzialke(dzialkaWybrana[0], false);
+  } else {
+    const adres = document.getElementById("szukaj").value.trim();
+    const dzialka = document.getElementById("szukaj-dzialki").value.trim();
+    if (adres) szukaj(adres, true);
+    if (dzialka) szukajDzialki(dzialka, true);
+  }
+}
+
+document.getElementById("wybor-wydania").addEventListener("change", (z) =>
+  zmienWydanie(z.target.value));
 
 const pojemnikStref = document.getElementById("strefy");
 STREFY_NAZWY.forEach((strefa, i) => {
@@ -1408,10 +1545,13 @@ async function wczytajDzialki(wariant) {
   dzialkiWczytane[wariant] = true;
   const licznik = document.getElementById("licznik-dzialek");
   licznik.textContent = " — wczytuję…";
+  const numer = ostatniPokaz;
   try {
-    const odpowiedz = await fetch("dane/wariant-" + wariant + "-dzialki.geojson");
+    const odpowiedz = await fetch(daneWydania("wariant-" + wariant + "-dzialki.geojson"));
     if (!odpowiedz.ok) throw new Error(odpowiedz.status);
     const dane = await odpowiedz.json();
+    // W miedzyczasie pokazano inny wariant albo wydanie.
+    if (numer !== ostatniPokaz) return;
     L.geoJSON(dane, {
       style: stylObiektu,
       onEachFeature: (obiekt, warstwa) => {
@@ -1463,8 +1603,12 @@ let adresWybrany = null;
 let dzialkaWybrana = null;
 
 function zapiszStanUrl() {
+  if (!wydanieAktywne) return;   // spis wydan jeszcze sie wczytuje
   const s = mapa.getCenter();
-  let hash = "#" + wariantAktywny + "/" + mapa.getZoom() +
+  // Wydanie tylko wtedy, gdy nie jest najnowsze: link bez niego idzie za
+  // materialami, ktore beda aktualne w chwili otwarcia.
+  const wydanie = wydanieAktywne !== SPIS_WYDAN.domyslna ? wydanieAktywne + "/" : "";
+  let hash = "#" + wydanie + wariantAktywny + "/" + mapa.getZoom() +
     "/" + s.lat.toFixed(4) + "/" + s.lng.toFixed(4);
   if (adresWybrany) hash += "/" + encodeURIComponent(kluczAdresu(adresWybrany));
   else if (dzialkaWybrana) hash += "/d:" + encodeURIComponent(dzialkaWybrana[0]);
@@ -1482,16 +1626,21 @@ mapa.on("zoomend", () => {
     g.eachLayer(w => { if (w.setRadius) w.setRadius(r); }));
 });
 
-async function odtworzAdresZLinku(klucz) {
+async function odtworzAdres(klucz, zLinku) {
   await wczytajIndeks();
+  if (!indeks) return;
   const wiersz = indeks.adresy.find(w => kluczAdresu(w) === klucz);
   const pojemnik = document.getElementById("wyniki");
+  const nazwa = klucz.split("|").filter(Boolean).join(" ");
   if (!wiersz) {
     // Link moze pochodzic ze starszego rocznika danych — mowimy o tym wprost,
-    // zamiast cicho pokazac mape bez adresu.
-    pojemnik.innerHTML = '<p class="info">Nie znalazłem adresu z linku (' +
-      klucz.split("|").filter(Boolean).join(" ") + '). Dane adresowe mogły się ' +
-      'zmienić — spróbuj wyszukać go ręcznie.</p>';
+    // zamiast cicho pokazac mape bez adresu. Po zmianie wydania powod jest
+    // inny: indeks obejmuje tylko otoczenie wariantow danego wydania.
+    pojemnik.innerHTML = zLinku
+      ? '<p class="info">Nie znalazłem adresu z linku (' + nazwa + '). Dane ' +
+        'adresowe mogły się zmienić — spróbuj wyszukać go ręcznie.</p>'
+      : '<p class="info">' + nazwa + ' leży dalej niż ' + indeks.promien +
+        ' m od wszystkich wariantów tego wydania.</p>';
     return;
   }
   document.getElementById("szukaj").value =
@@ -1501,16 +1650,20 @@ async function odtworzAdresZLinku(klucz) {
   pojemnik.appendChild(element);
   // Nie przesuwamy mapy: widok z linku jest nadrzedny, bo autor go wybral.
   wybierzAdres(wiersz, element, false);
-  zdarzenie("adres-z-linku", "Wejście z linku z adresem");
+  if (zLinku) zdarzenie("adres-z-linku", "Wejście z linku z adresem");
 }
 
-async function odtworzDzialkeZLinku(teryt) {
+async function odtworzDzialke(teryt, zLinku) {
   await wczytajIndeksDzialek();
+  if (!indeksDzialek) return;
   const wiersz = indeksDzialek.dzialki.find(w => w[0] === teryt);
   const pojemnik = document.getElementById("wyniki-dzialki");
   if (!wiersz) {
-    pojemnik.innerHTML = '<p class="info">Nie znalazłem działki z linku (' +
-      teryt + '). Ewidencja mogła się zmienić — spróbuj wyszukać ją ręcznie.</p>';
+    pojemnik.innerHTML = zLinku
+      ? '<p class="info">Nie znalazłem działki z linku (' + teryt + '). ' +
+        'Ewidencja mogła się zmienić — spróbuj wyszukać ją ręcznie.</p>'
+      : '<p class="info">Działka ' + teryt + ' leży dalej niż ' +
+        indeksDzialek.promien + ' m od wszystkich wariantów tego wydania.</p>';
     return;
   }
   document.getElementById("szukaj-dzialki").value = teryt;
@@ -1519,18 +1672,44 @@ async function odtworzDzialkeZLinku(teryt) {
   pojemnik.appendChild(element);
   // Nie przesuwamy mapy: widok z linku jest nadrzedny, bo autor go wybral.
   wybierzDzialke(wiersz, element, false);
-  zdarzenie("dzialka-z-linku", "Wejście z linku z działką");
+  if (zLinku) zdarzenie("dzialka-z-linku", "Wejście z linku z działką");
 }
 
-// ?wariant=C wybiera wariant bez przypinania wycinka mapy — osadzenie moze
-// wtedy samo dopasowac widok do calego korytarza.
-const wariantZParametru = (new URLSearchParams(location.search).get("wariant") ||
-                           new URLSearchParams(location.search).get("variant") ||
-                           "").toUpperCase();
-pokazWariant(stanStartowy ? stanStartowy.wariant
-             : (WARIANTY.includes(wariantZParametru) ? wariantZParametru : "A"));
-if (stanStartowy && stanStartowy.adres) odtworzAdresZLinku(stanStartowy.adres);
-if (stanStartowy && stanStartowy.dzialka) odtworzDzialkeZLinku(stanStartowy.dzialka);
+async function start() {
+  try {
+    const odpowiedz = await fetch("dane/wersje.json");
+    if (!odpowiedz.ok) throw new Error(odpowiedz.status);
+    SPIS_WYDAN = await odpowiedz.json();
+  } catch (blad) {
+    alert("Nie udało się wczytać spisu wydań materiałów STEŚ");
+    return;
+  }
+  const pytanie = new URLSearchParams(location.search);
+  // Jak przy ?wariant=: parametr ?stes= dziala tylko wtedy, gdy hash nie
+  // niesie stanu. Hash bez wydania znaczy "najnowsze", a nie "to z parametru"
+  // — inaczej ktos, kto wszedl z ?stes=2025.11.03 i przelaczyl sie na
+  // najnowsze, po odswiezeniu strony wrocilby do starego. Wydanie, ktorego nie
+  // znamy, nie blokuje strony: pokazujemy najnowsze i mowimy o tym.
+  const zadane = stanStartowy ? stanStartowy.wydanie : pytanie.get("stes");
+  const znane = zadane && opisWydania(zadane);
+  ustawWydanie(znane ? zadane : SPIS_WYDAN.domyslna);
+  if (zadane && !znane) {
+    const uwaga = document.getElementById("uwaga-wydania");
+    uwaga.hidden = false;
+    uwaga.textContent = "Link wskazuje wydanie " + zadane +
+      ", którego tu nie ma — pokazuję najnowsze.";
+  }
+
+  // ?wariant=C wybiera wariant bez przypinania wycinka mapy — osadzenie moze
+  // wtedy samo dopasowac widok do calego korytarza.
+  const wariantZParametru = (pytanie.get("wariant") || pytanie.get("variant") ||
+                             "").toUpperCase();
+  const zadany = stanStartowy ? stanStartowy.wariant : wariantZParametru;
+  pokazWariant(WARIANTY.includes(zadany) ? zadany : WARIANTY[0]);
+  if (stanStartowy && stanStartowy.adres) odtworzAdres(stanStartowy.adres, true);
+  if (stanStartowy && stanStartowy.dzialka) odtworzDzialke(stanStartowy.dzialka, true);
+}
+start();
 </script>
 
 <script>

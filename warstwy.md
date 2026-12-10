@@ -1,8 +1,10 @@
 # Warstwy w plikach wariantów
 
-Dane pochodzą z serwisów konsultacyjnych STEŚ (`wariant-w*.s7-krakow-myslenice-stes.pl`),
-wydanie z **3 listopada 2025** (potwierdzone nagłówkiem `Last-Modified`).
-Pobiera je i składa [pobierz_warianty.py](pobierz_warianty.py).
+Dane pochodzą z serwisów konsultacyjnych STEŚ (`wariant-w*.s7-krakow-myslenice-stes.pl`).
+Pobiera je i składa [pobierz_warianty.py](pobierz_warianty.py), do katalogu
+`warianty/stes-<data>/` osobnego dla każdego wydania. Inwentarz niżej dotyczy
+wydania z **3 listopada 2025** (potwierdzonego nagłówkiem `Last-Modified`);
+dla innego wypisuje go `./uruchom.sh --mode debug --stes <data>`.
 
 Nazwa warstwy w GPKG **jest** jej rolą — w przeciwieństwie do wcześniejszych
 plików GML, gdzie numeracja i sufiksy różniły się między wariantami i trzeba
@@ -10,7 +12,7 @@ je było dopasowywać wzorcem.
 
 ## Warstwy własne wariantu
 
-Plik `warianty/wariant-X.gpkg`.
+Plik `warianty/stes-2025.11.03/wariant-X.gpkg`.
 
 | warstwa | A | B | C | D | E | F | rola |
 |---|---|---|---|---|---|---|---|
@@ -34,7 +36,7 @@ Plik `warianty/wariant-X.gpkg`.
 
 ## Warstwy wspólne
 
-Plik `warianty/kontekst.gpkg`. Są **bajt w bajt identyczne** we wszystkich
+Plik `warianty/stes-2025.11.03/kontekst.gpkg`. Są **bajt w bajt identyczne** we wszystkich
 wariantach — sprawdzone sumami sha256 pobranych plików — więc trzymanie ich
 w sześciu kopiach kosztowałoby 255 MB nadmiaru.
 

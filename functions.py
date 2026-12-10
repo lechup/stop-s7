@@ -11,6 +11,7 @@ import shapely
 
 import consts
 import geometria
+import wersje
 
 KATALOG_ADRESOW = "wojewodztwa-adresy"
 WZORZEC_ADRESOW = "*PunktyAdresowe*.shp"
@@ -81,7 +82,6 @@ def znajdz_plik_adresow():
           ", ".join(KOLUMNY),
           "\n".join("  {} — {}".format(p, d) for p, d in odrzucone)))
 KOLUMNY = ["NUMER_PORZ", "NAZWA_ULC", "NAZWA_MSC", "NAZWA_GMI", "KOD_POCZT"]
-KATALOG_WYNIKOW = "raporty"
 
 # Powyzej tylu trafien --adres skraca wydruk do jednej linii na adres.
 SZCZEGOLOWO_DO = 5
@@ -117,6 +117,16 @@ WARSTWA_KORYTARZ = "korytarz"
 WARSTWA_BUDYNKI = "budynki"
 WARSTWA_ADRESY = "adresy"
 WARSTWA_LACZNIC = "lacznice"
+
+
+def sciezka_sladu(wariant):
+  """Zapisany slad wariantu w biezacym wydaniu STES."""
+  return os.path.join(wersje.katalog_wynikow(),
+                      "wariant-{}-slad.gpkg".format(wariant))
+
+
+def sciezka_podsumowania():
+  return os.path.join(wersje.katalog_wynikow(), "podsumowanie.csv")
 
 _budynki_cache = None
 _budynki_sprawdzone = False
@@ -368,9 +378,11 @@ WARSTWY_TERENU = {
     "powodz": "tereny zalewowe [ha]",
     "chronione": "obszary chronione [ha]",
 }
-PLIK_KONTEKSTU = "warianty/kontekst.gpkg"
 
-_kontekst = {}
+
+def plik_kontekstu():
+  """Warstwy wspolne wariantow biezacego wydania STES."""
+  return os.path.join(wersje.katalog_danych(), "kontekst.gpkg")
 
 
 # Warstwy, dla ktorych podajemy rozbicie na rodzaje. Przy osuwiskach roznica
@@ -378,17 +390,15 @@ _kontekst = {}
 # obszarach chronionych — dla tego, czy droga w ogole moze tamtedy przejsc.
 WARSTWY_Z_RODZAJAMI = {"osuwiska": "osuwiska", "chronione": "obszary chronione"}
 
-_rodzaje = {}
-
-
 def rodzaje_kontekstu(warstwa):
   """Obszary warstwy pogrupowane po rodzaju: {nazwa rodzaju: geometria}.
 
   Rodzaj siedzi w atrybucie Layer materialow zrodlowych."""
+  _rodzaje = wersje.podreczna("rodzaje")
   if warstwa not in _rodzaje:
     wynik = {}
     try:
-      gdf = gpd.read_file(PLIK_KONTEKSTU, layer=warstwa).to_crs(consts.CRS_METRYCZNY)
+      gdf = gpd.read_file(plik_kontekstu(), layer=warstwa).to_crs(consts.CRS_METRYCZNY)
       gdf["geometry"] = shapely.make_valid(gdf.geometry.values)
       domyslna = WARSTWY_Z_RODZAJAMI.get(warstwa, warstwa)
       gdf["_rodzaj"] = [consts.nazwa_rodzaju(v, domyslna)
@@ -406,9 +416,10 @@ def wczytaj_kontekst(warstwa):
 
   Trzymana w jednym pliku, bo jest identyczna we wszystkich wariantach —
   szesc kopii kosztowaloby 255 MB nadmiaru."""
+  _kontekst = wersje.podreczna("kontekst")
   if warstwa not in _kontekst:
     try:
-      gdf = gpd.read_file(PLIK_KONTEKSTU, layer=warstwa).to_crs(consts.CRS_METRYCZNY)
+      gdf = gpd.read_file(plik_kontekstu(), layer=warstwa).to_crs(consts.CRS_METRYCZNY)
       _kontekst[warstwa] = shapely.union_all(shapely.make_valid(gdf.geometry.values))
     except Exception:
       _kontekst[warstwa] = None
@@ -421,14 +432,12 @@ def wczytaj_kontekst(warstwa):
 PROGI_ZAJECIA = [50, 90]
 
 
-_dzialki_wariantow = {}
-
-
 def wczytaj_dzialki(wariant):
   """Dzialki ewidencyjne wariantu (None, gdy warstwy nie ma).
 
   Trzymamy je w pamieci podrecznej, bo czyta je i zliczanie zajecia, i podzial
   na strefy — a make_valid na kilkunastu tysiacach wieloboków nie jest darmowe."""
+  _dzialki_wariantow = wersje.podreczna("dzialki")
   if wariant not in _dzialki_wariantow:
     try:
       dzialki = gpd.read_file(geometria.sciezka(wariant), layer="dzialki")
@@ -664,6 +673,12 @@ def _klucz_numeru(numer):
   return tuple((int(c), "") if c.isdigit() else (0, c.lower()) for c in czesci if c)
 
 
+def naglowek_wydania():
+  """Pierwsza linia list .md — przy kilku wydaniach STES trzeba wiedziec,
+  ktorego lista dotyczy, takze gdy plik krazy bez katalogu, w ktorym lezal."""
+  return "Wydanie materiałów STEŚ z {}.".format(wersje.czytelna(wersje.biezaca()))
+
+
 def zapisz_liste_rozbiorek():
   """Czytelna lista adresow do rozbiorki, pogrupowana po miejscowosciach.
 
@@ -671,7 +686,7 @@ def zapisz_liste_rozbiorek():
   w pamieci — dzieki temu jest kompletna takze wtedy, gdy przeliczany byl
   tylko jeden wariant."""
   stan = stan_danych()
-  L = ["# Adresy w śladzie planowanej drogi S7", ""]
+  L = ["# Adresy w śladzie planowanej drogi S7", "", naglowek_wydania(), ""]
   L.append("> **To wyliczenie, nie oficjalna lista wywłaszczeń.** Zestawienie powstało")
   L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi")
   L.append("> z linii krawędzi jezdni i skarp — obrys zajęcia terenu nie został")
@@ -695,8 +710,8 @@ def zapisz_liste_rozbiorek():
   L.append("Poniżej punkty adresowe leżące w śladzie drogi, w pasie wykopu nad")
   L.append("tunelem albo w łącznicach węzłów, pogrupowane po miejscowościach.")
   L.append("")
-  for wariant in consts.VARIANTS:
-    plik = "{}/wariant-{}-rozbiorka.csv".format(KATALOG_WYNIKOW, wariant)
+  for wariant in wersje.warianty():
+    plik = os.path.join(wersje.katalog_wynikow(), "wariant-{}-rozbiorka.csv".format(wariant))
     if not os.path.exists(plik):
       continue
     adresy = pd.read_csv(plik)
@@ -724,7 +739,7 @@ def zapisz_liste_rozbiorek():
             _tekst(r.get("NAZWA_ULC")), _tekst(r.get("NUMER_PORZ")),
             _tekst(r.get("KOD_POCZT")), r["strefa"]))
       L.append("")
-  with open("{}/rozbiorka.md".format(KATALOG_WYNIKOW), "w") as f:
+  with open(os.path.join(wersje.katalog_wynikow(), "rozbiorka.md"), "w") as f:
     f.write("\n".join(L) + "\n")
 
 
@@ -734,7 +749,7 @@ def zapisz_liste_dzialek():
   Wlasciciel gruntu bez zabudowy nie pojawia sie ani w rozbiorka.md, ani w zadnej
   statystyce budynkow czy adresow — a jego dzialka bywa zajeta tak samo. To
   jedyny dokument, w ktorym moze sie odnalezc."""
-  L = ["# Działki do zajęcia pod planowaną drogę S7", ""]
+  L = ["# Działki do zajęcia pod planowaną drogę S7", "", naglowek_wydania(), ""]
   L.append("> **To wyliczenie, nie oficjalna lista wywłaszczeń.** Zestawienie powstało")
   L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi —")
   L.append("> obrys zajęcia terenu nie został opublikowany. To nie jest decyzja")
@@ -754,8 +769,8 @@ def zapisz_liste_dzialek():
   L.append("")
 
   cokolwiek = False
-  for wariant in consts.VARIANTS:
-    plik = "{}/wariant-{}-dzialki.csv".format(KATALOG_WYNIKOW, wariant)
+  for wariant in wersje.warianty():
+    plik = os.path.join(wersje.katalog_wynikow(), "wariant-{}-dzialki.csv".format(wariant))
     if not os.path.exists(plik):
       continue
     cokolwiek = True
@@ -790,13 +805,13 @@ def zapisz_liste_dzialek():
 
   if not cokolwiek:
     return
-  with open("{}/dzialki.md".format(KATALOG_WYNIKOW), "w") as f:
+  with open(os.path.join(wersje.katalog_wynikow(), "dzialki.md"), "w") as f:
     f.write("\n".join(L) + "\n")
 
 
 def warstwy_z_pliku(wariant):
   """Warstwy korytarza odczytane z zapisanego GPKG (None, gdy pliku nie ma)."""
-  sciezka = "{}/wariant-{}-slad.gpkg".format(KATALOG_WYNIKOW, wariant)
+  sciezka = sciezka_sladu(wariant)
   if not os.path.exists(sciezka):
     return None
   gdf = gpd.read_file(sciezka, layer=WARSTWA_KORYTARZ).to_crs(consts.CRS_METRYCZNY)
@@ -829,14 +844,15 @@ def przelicz_miary(warianty=None, postep=print):
   Po zmianie sposobu liczenia SLADU (warstwy zrodlowe, promien domkniecia, pas
   nad tunelem, szerokosc lacznic) trzeba uruchomic pelny raport — ta sciezka
   policzy wtedy nowe miary na starej geometrii i nikt tego nie zauwazy."""
-  sciezka = "{}/podsumowanie.csv".format(KATALOG_WYNIKOW)
+  postep("Liczę na: {}\n".format(wersje.opis()))
+  sciezka = sciezka_podsumowania()
   if not os.path.exists(sciezka):
     postep("Brak {} — najpierw policz caly raport: ./uruchom.sh".format(sciezka))
     return None
 
   tabela = pd.read_csv(sciezka).set_index("wariant")
   policzone = 0
-  for wariant in (warianty or consts.VARIANTS):
+  for wariant in (warianty or wersje.warianty()):
     warstwy = warstwy_z_pliku(wariant)
     if warstwy is None:
       postep("  pomijam {} — brak zapisanego sladu".format(wariant))
@@ -857,7 +873,7 @@ def przelicz_miary(warianty=None, postep=print):
     zajete = zajete_dzialki(wariant, warstwy["zasieg"])
     if zajete is not None and len(zajete):
       zajete.drop(columns="geometry").to_csv(
-          "{}/wariant-{}-dzialki.csv".format(KATALOG_WYNIKOW, wariant),
+          os.path.join(wersje.katalog_wynikow(), "wariant-{}-dzialki.csv".format(wariant)),
           index=False)
     policzone += 1
     postep("  {}: działki {}, zajęte {} ha, osuwiska {} ha".format(
@@ -872,13 +888,15 @@ def przelicz_miary(warianty=None, postep=print):
       tabela[kolumna] = tabela[kolumna].astype("Int64")
   tabela.to_csv(sciezka, index=False)
   zapisz_liste_dzialek()
-  postep("\nZapisano {0}/podsumowanie.csv i {0}/dzialki.md".format(KATALOG_WYNIKOW))
+  postep("\nZapisano {0}/podsumowanie.csv i {0}/dzialki.md".format(
+      wersje.katalog_wynikow()))
   return tabela
 
 
 def generate(warianty=None, zapisz_slad=True, postep=print):
-  warianty = warianty or consts.VARIANTS
-  os.makedirs(KATALOG_WYNIKOW, exist_ok=True)
+  warianty = warianty or wersje.warianty()
+  os.makedirs(wersje.katalog_wynikow(), exist_ok=True)
+  postep("Liczę na: {}\n".format(wersje.opis()))
 
   podsumowania = []
   for wariant in warianty:
@@ -889,7 +907,7 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
       continue
 
     budynki = trafione_budynki(warstwy)
-    podstawa = "{}/wariant-{}".format(KATALOG_WYNIKOW, wariant)
+    podstawa = os.path.join(wersje.katalog_wynikow(), "wariant-{}".format(wariant))
     adresy.drop(columns="geometry").to_csv(podstawa + "-adresy.csv", index=False)
 
     # Lista do rozbiorki: slad powierzchniowy + pas odkrywki nad tunelem.
@@ -958,8 +976,8 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
   # Przy liczeniu podzbioru wariantow dopisujemy sie do istniejacego
   # podsumowania, zamiast je zastapic — inaczej "--wariant B" kasowalby
   # z tabeli wyniki pozostalych wariantow.
-  sciezka = "{}/podsumowanie.csv".format(KATALOG_WYNIKOW)
-  if os.path.exists(sciezka) and len(warianty) < len(consts.VARIANTS):
+  sciezka = sciezka_podsumowania()
+  if os.path.exists(sciezka) and len(warianty) < len(wersje.warianty()):
     stara = pd.read_csv(sciezka)
     stara = stara[~stara["wariant"].isin(tabela["wariant"])]
     tabela = pd.concat([stara, tabela], ignore_index=True)
@@ -982,7 +1000,7 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
   skrot = [k for k in skrot if k in tabela.columns]
   postep("\n" + tabela[skrot].to_string(index=False))
   postep("\nZapisano {0}/podsumowanie.csv, {0}/rozbiorka.md i {0}/dzialki.md"
-         .format(KATALOG_WYNIKOW))
+         .format(wersje.katalog_wynikow()))
   return tabela
 
 
@@ -998,8 +1016,9 @@ def informacje_o_danych():
   print("  pola      : {}".format(", ".join(info.get("fields", []))))
   print("  stan danych: {}".format(stan.strftime("%d.%m.%Y") if stan else "nieustalony"))
   print()
-  print("Warianty:")
-  for wariant in consts.VARIANTS:
+  print("Wydania STES: {}".format(", ".join(wersje.dostepne())))
+  print("Warianty ({}):".format(wersje.opis()))
+  for wariant in wersje.warianty():
     sciezka_gml = geometria.sciezka(wariant)
     if not os.path.exists(sciezka_gml):
       print("  {}: BRAK PLIKU {}".format(wariant, sciezka_gml))
@@ -1012,8 +1031,9 @@ def informacje_o_danych():
 
 
 def debug():
-  """Inwentarz warstw w plikach GML — nazwy, typy, liczby obiektow."""
-  for wariant in consts.VARIANTS:
+  """Inwentarz warstw w plikach wariantow — nazwy, typy, liczby obiektow."""
+  print("{}\n".format(wersje.opis()))
+  for wariant in wersje.warianty():
     sciezka = geometria.sciezka(wariant)
     print("Wariant {} ({}):".format(wariant, sciezka))
     nazwy = geometria.nazwy_warstw(wariant)
@@ -1062,23 +1082,24 @@ def sprawdz_adres(zapytanie, postep=print):
   if znalezione.empty:
     postep("Nie znaleziono adresu pasujacego do '{}'.".format(zapytanie))
     return None
+  postep("{}\n".format(wersje.opis()))
 
-  brakujace = [w for w in consts.VARIANTS
-               if not os.path.exists("{}/wariant-{}-slad.gpkg".format(KATALOG_WYNIKOW, w))]
+  brakujace = [w for w in wersje.warianty()
+               if not os.path.exists(sciezka_sladu(w))]
   if brakujace:
     postep("Brak zapisanych sladow dla wariantow: {}.".format(", ".join(brakujace)))
     postep("Policz je najpierw: ./uruchom.sh")
     return None
 
   korytarze = {}
-  for wariant in consts.VARIANTS:
+  for wariant in wersje.warianty():
     warstwy = gpd.read_file(
-        "{}/wariant-{}-slad.gpkg".format(KATALOG_WYNIKOW, wariant),
+        sciezka_sladu(wariant),
         layer=WARSTWA_KORYTARZ)
     powierzchnia = warstwy[warstwy["rodzaj"] == "powierzchnia"]
     try:
       pas = gpd.read_file(
-          "{}/wariant-{}-slad.gpkg".format(KATALOG_WYNIKOW, wariant),
+          sciezka_sladu(wariant),
           layer=WARSTWA_LACZNIC)
       lacznice = shapely.union_all(pas.geometry.values)
     except Exception:
@@ -1110,7 +1131,7 @@ def sprawdz_adres(zapytanie, postep=print):
           "wariant", "od drogi", "od powierzchni", "strefa"))
     punkt = adres.geometry
     wiersze_adresu = []
-    for wariant in consts.VARIANTS:
+    for wariant in wersje.warianty():
       korytarz, powierzchnia, pas_lacznic = korytarze[wariant]
       od_korytarza = shapely.distance(punkt, korytarz)
       od_powierzchni = (shapely.distance(punkt, powierzchnia)

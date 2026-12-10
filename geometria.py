@@ -12,12 +12,15 @@ estakadzie, nie ma nasypu ani linii skarp, wiec samo domkniecie zostawialoby
 w sladzie dziure.
 
 Dane pochodza z serwisow konsultacyjnych STES i sa skladane przez
-pobierz_warianty.py do GPKG, w ktorym nazwa warstwy rowna sie roli.
+pobierz_warianty.py do GPKG, w ktorym nazwa warstwy rowna sie roli. Kazde
+wydanie STES ma wlasny katalog — ktore czytamy, rozstrzyga wersje.py.
 
 UWAGA na pamiec: buforowanie calej sieci linii naraz (kilkanascie tysiecy
 odcinkow, ponad 150 km) potrafi zjesc kilkanascie GB. Dlatego liczymy
 kafelkami i laczymy wyniki narastajaco. Nie zmieniaj tego na operacje globalna.
 """
+
+import os
 
 import geopandas as gpd
 import pandas as pd
@@ -26,10 +29,11 @@ import shapely
 from shapely.geometry import box
 
 import consts
+import wersje
 
 
 def sciezka(wariant):
-  return "warianty/wariant-{}.gpkg".format(wariant)
+  return os.path.join(wersje.katalog_danych(), "wariant-{}.gpkg".format(wariant))
 
 
 def nazwy_warstw(wariant):

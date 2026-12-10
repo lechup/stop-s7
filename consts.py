@@ -3,13 +3,13 @@ import re
 GENERATE_CHOICE = "generate"
 DEBUG_CHOICE = "debug"
 
-VARIANTS = ["A", "B", "C", "D", "E", "F"]
-
 # Warstwy wariantow pochodza z serwisow konsultacyjnych STES (eksporty qgis2web)
 # i sa skladane przez pobierz_warianty.py do GPKG o nazwach warstw rownych
 # rolom — nie trzeba juz dopasowywac wzorcem, jak przy plikach GML, gdzie
 # numeracja i sufiksy roznily sie miedzy wariantami.
 # Inwentarz warstw: warstwy.md
+#
+# Stalej listy wariantow nie ma: kazde wydanie STES ma wlasna (wersje.py).
 
 # Warstwy skladajace sie na slad drogi, czyli teren faktycznie zajety.
 # Estakady doszly, bo tam gdzie droga idzie po estakadzie nie ma nasypu,

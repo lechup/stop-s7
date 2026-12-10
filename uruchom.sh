@@ -8,6 +8,7 @@
 #
 # Uzycie:  ./uruchom.sh [argumenty raport.py]
 #   ./uruchom.sh --wariant A
+#   ./uruchom.sh --stes 2025.11.03    # starsze wydanie STES; domyslnie najnowsze
 #   ./uruchom.sh --tylko-miary        # same miary z zapisanych sladow, ~minuta
 #   LIMIT=8G ./uruchom.sh --mode debug
 

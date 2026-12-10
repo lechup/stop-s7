@@ -1,8 +1,12 @@
 """Konfiguracja paczek z danymi wejściowymi.
 
-Dane (pliki GML wariantów i shapefile'e PRG) są zbyt duże na repozytorium,
+Dane (warianty STEŚ w GPKG i shapefile'e PRG) są zbyt duże na repozytorium,
 więc leżą jako assety release'a na GitHubie. Po wgraniu nowej wersji danych
 podbij DATA_TAG i zaktualizuj sumy kontrolne (pobierz_dane.py --sumy).
+
+Archiwum warianty-stes.tar.gz z tego tagu powstało przed podziałem na wydania
+i rozpakowuje się płasko — pobierz_dane.py przenosi je do warianty/stes-2025.11.03/.
+Kolejne release'y niosą archiwum na wydanie, z katalogiem wydania w środku.
 """
 
 REPO = "lechup/stop-s7"

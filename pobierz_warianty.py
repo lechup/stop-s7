@@ -18,27 +18,40 @@ zmieniony przebieg.
 UWAGA: numeracja warstw rozni sie miedzy wariantami (skarpy_24 w A-C, skarpy_21
 w D i F, skarpy_22 w E), wiec nazwy odkrywamy z HTML-a strony, a nie zgadujemy.
 
+Wydania. Serwisy bywaja podmieniane w miejscu, pod tymi samymi adresami, wiec
+wersje ustalamy z naglowka Last-Modified stron wariantow (najpozniejsza data,
+czas polski) i wszystko — cache pobranych plikow i zlozone GPKG — trafia do
+katalogow tego wydania (wersje.py). Dzieki temu nowe wydanie nie dostanie po
+cichu plikow starego z cache'u, a stare zostaje do porownania.
+
+Jakie warianty ma wydanie, tez odkrywamy: sprawdzamy adresy wariant-wa ...
+wariant-wz i bierzemy te, ktore odpowiadaja.
+
 Uruchomienie:
-    .venv/bin/python pobierz_warianty.py
+    .venv/bin/python pobierz_warianty.py              # biezace wydanie, wszystkie warianty
     .venv/bin/python pobierz_warianty.py --wariant A --wariant B
+    .venv/bin/python pobierz_warianty.py --sprawdz    # tylko: ktore wydanie i warianty
+    .venv/bin/python pobierz_warianty.py --adres "https://nowy-{}.example.pl/" --stes 2026.12.11
 """
 
 import argparse
-import hashlib
+import email.utils
 import json
 import os
 import re
+import string
 import time
 import urllib.error
 import urllib.request
+import zoneinfo
 
 import geopandas as gpd
 
 import consts
+import wersje
 
+# {} to litera wariantu malymi literami.
 ADRES = "https://wariant-w{}.s7-krakow-myslenice-stes.pl/"
-KATALOG = "warianty"
-ROBOCZY = "_pobrane/warianty"
 PRZERWA = 0.5          # [s] miedzy pobraniami — nie dobijamy sie do serwisu
 LIMIT_CZASU = 300
 PROBY = 3
@@ -85,6 +98,10 @@ WSPOLNE = {
 }
 PLIK_KONTEKSTU = "kontekst.gpkg"
 
+# Bez tych rol slad drogi nie powstanie albo powstanie bez czesci — a raport
+# policzylby sie mimo to, tyle ze na niepelnej geometrii.
+WYMAGANE_ROLE = ["os", "jezdnia", "skarpy"]
+
 
 def rola_warstwy(nazwa_pliku):
   """Zamienia 'skarpy_24.js' na nazwe warstwy w GPKG albo None, gdy pomijamy."""
@@ -92,6 +109,40 @@ def rola_warstwy(nazwa_pliku):
   if WZORZEC_POWODZI.match(podstawa):
     return "powodz"
   return ROLE.get(podstawa)
+
+
+def naglowki(adres):
+  """Status i Last-Modified strony (None, gdy nie odpowiada)."""
+  zadanie = urllib.request.Request(adres, method="HEAD")
+  try:
+    with urllib.request.urlopen(zadanie, timeout=60) as odpowiedz:
+      return odpowiedz.status, odpowiedz.headers.get("Last-Modified")
+  except (urllib.error.URLError, OSError):
+    return None, None
+
+
+def odkryj_warianty(adres):
+  """Warianty, ktorych strony odpowiadaja: {litera: data Last-Modified}."""
+  znalezione = {}
+  for litera in string.ascii_uppercase:
+    status, zmiana = naglowki(adres.format(litera.lower()))
+    if status == 200:
+      znalezione[litera] = zmiana
+    time.sleep(PRZERWA / 5)
+  return znalezione
+
+
+def wersja_wydania(daty):
+  """Wersja z naglowkow Last-Modified: najpozniejsza data, czas polski.
+
+  Strony wariantow roznia sie o dni (w wydaniu 2025.11.03: A-D 3 listopada,
+  E i F 30 pazdziernika) — wydanie jest gotowe dopiero z ostatnia z nich."""
+  strefa = zoneinfo.ZoneInfo("Europe/Warsaw")
+  przeliczone = [email.utils.parsedate_to_datetime(d).astimezone(strefa)
+                 for d in daty if d]
+  if not przeliczone:
+    return None
+  return wersje.z_daty(max(przeliczone))
 
 
 def pobierz(adres, opis):
@@ -107,9 +158,9 @@ def pobierz(adres, opis):
       time.sleep(3 * proba)
 
 
-def nazwy_warstw(wariant):
+def nazwy_warstw(adres, wariant):
   """Odkrywa warstwy ze strony wariantu — numeracja rozni sie miedzy nimi."""
-  html = pobierz(ADRES.format(wariant.lower()),
+  html = pobierz(adres.format(wariant.lower()),
                  "strona wariantu {}".format(wariant)).decode("utf-8", "replace")
   return sorted(set(re.findall(r'src="layers/([^"]+\.js)"', html)))
 
@@ -124,22 +175,28 @@ def wczytaj_warstwe(tresc):
 
 
 def sciezka_cache(wariant, plik):
-  return os.path.join(ROBOCZY, wariant, plik)
+  return os.path.join(wersje.katalog_pobranych(), wariant, plik)
 
 
-def pobierz_wariant(wariant, postep=print):
-  """Pobiera wszystkie rozpoznane warstwy wariantu do cache'u. Zwraca {rola: sciezka}."""
-  os.makedirs(os.path.join(ROBOCZY, wariant), exist_ok=True)
+def pobierz_wariant(adres, wariant, postep=print):
+  """Pobiera rozpoznane warstwy wariantu do cache'u wydania.
+
+  Zwraca ({rola: [sciezki]}, [pominiete pliki]). Pominiete wypisujemy, bo
+  zmiana nazwy warstwy w nowym wydaniu (np. skarp) bez tego przeszlaby
+  niezauwazona — slad policzylby sie po prostu bez niej."""
+  os.makedirs(os.path.join(wersje.katalog_pobranych(), wariant), exist_ok=True)
   zebrane = {}
-  for plik in nazwy_warstw(wariant):
+  pominiete = []
+  for plik in nazwy_warstw(adres, wariant):
     rola = rola_warstwy(plik)
     if not rola:
+      pominiete.append(plik)
       continue
     cel = sciezka_cache(wariant, plik)
     if os.path.exists(cel) and os.path.getsize(cel) > 0:
       postep("    {:<22} z cache".format(rola))
     else:
-      tresc = pobierz(ADRES.format(wariant.lower()) + "layers/" + plik,
+      tresc = pobierz(adres.format(wariant.lower()) + "layers/" + plik,
                       "{} / {}".format(wariant, plik))
       with open(cel, "wb") as f:
         f.write(tresc)
@@ -147,7 +204,7 @@ def pobierz_wariant(wariant, postep=print):
       time.sleep(PRZERWA)
     # Kilka plikow moze mapowac sie na te sama role (np. dwie osie tunelowe).
     zebrane.setdefault(rola, []).append(cel)
-  return zebrane
+  return zebrane, pominiete
 
 
 def wczytaj_role(pliki):
@@ -173,8 +230,8 @@ def wczytaj_role(pliki):
 
 def zloz_kontekst(zebrane, postep=print):
   """Sklada warstwy wspolne dla wszystkich wariantow w jeden plik."""
-  os.makedirs(KATALOG, exist_ok=True)
-  cel = os.path.join(KATALOG, PLIK_KONTEKSTU)
+  os.makedirs(wersje.katalog_danych(), exist_ok=True)
+  cel = os.path.join(wersje.katalog_danych(), PLIK_KONTEKSTU)
   if os.path.exists(cel):
     return cel, 0
   zapisane = 0
@@ -192,8 +249,8 @@ def zloz_kontekst(zebrane, postep=print):
 
 def zloz_gpkg(wariant, zebrane, postep=print):
   """Sklada warstwy WLASNE wariantu w jeden GPKG w ukladzie metrycznym."""
-  os.makedirs(KATALOG, exist_ok=True)
-  cel = os.path.join(KATALOG, "wariant-{}.gpkg".format(wariant))
+  os.makedirs(wersje.katalog_danych(), exist_ok=True)
+  cel = os.path.join(wersje.katalog_danych(), "wariant-{}.gpkg".format(wariant))
   if os.path.exists(cel):
     os.remove(cel)
 
@@ -211,29 +268,84 @@ def zloz_gpkg(wariant, zebrane, postep=print):
 
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-parser.add_argument("--wariant", action="append", choices=consts.VARIANTS,
-                    help="Ogranicz do wybranych wariantow; domyslnie wszystkie")
-parser.add_argument("--zostaw-cache", action="store_true",
-                    help="Nie kasuj pobranych plikow JS po zlozeniu GPKG")
+parser.add_argument("--wariant", action="append", type=str.upper,
+                    help="Ogranicz do wybranych wariantow; domyslnie wszystkie, "
+                         "ktorych strony odpowiadaja")
+parser.add_argument("--adres", default=ADRES,
+                    help="Wzor adresu strony wariantu, {} = litera malymi "
+                         "literami (domyslnie: %(default)s)")
+parser.add_argument("--stes", metavar="WERSJA",
+                    help="Wersja wydania, gdy nie da sie jej ustalic "
+                         "z Last-Modified albo trzeba ja nadpisac")
+parser.add_argument("--sprawdz", action="store_true",
+                    help="Tylko pokaz wydanie i warianty, niczego nie pobieraj")
 
 if __name__ == "__main__":
   args = parser.parse_args()
-  warianty = args.wariant or consts.VARIANTS
+
+  print("Sprawdzam warianty pod {}".format(args.adres.format("?")))
+  if args.wariant:
+    znalezione = {w: naglowki(args.adres.format(w.lower())) for w in args.wariant}
+    brak = [w for w, (status, _) in znalezione.items() if status != 200]
+    if brak:
+      raise SystemExit("Nie odpowiadaja strony wariantow: {}".format(", ".join(brak)))
+    daty = {w: zmiana for w, (_, zmiana) in znalezione.items()}
+  else:
+    daty = odkryj_warianty(args.adres)
+  if not daty:
+    raise SystemExit("Zadna strona wariantu nie odpowiada.")
+  for wariant, zmiana in daty.items():
+    print("  {}: Last-Modified {}".format(wariant, zmiana or "brak"))
+
+  wykryta = wersja_wydania(daty.values())
+  wersja = wersje.sprawdz(args.stes) if args.stes else wykryta
+  if not wersja:
+    raise SystemExit("Serwis nie podaje Last-Modified — wskaz wydanie: --stes RRRR.MM.DD")
+  if args.stes and wykryta and args.stes != wykryta:
+    print("  UWAGA: naglowki wskazuja wydanie {}, zapisuje jako {}".format(
+        wykryta, args.stes))
+  znane = wersje.dostepne()
+  print("\nWydanie {}{}".format(
+      wersja, " — juz pobrane, uzupelniam" if wersja in znane else " — NOWE"))
+  if znane:
+    print("Lokalnie: {}".format(", ".join(znane)))
+  if args.sprawdz:
+    raise SystemExit(0)
+
+  # Od tej chwili wszystkie sciezki (cache, GPKG) ida do katalogow wydania.
+  wersje.ustaw(wersja, musi_istniec=False)
   kontekst_zlozony = False
-  for wariant in warianty:
-    print("Wariant {}:".format(wariant))
-    zebrane = pobierz_wariant(wariant)
+  niekompletne = {}
+  for wariant in daty:
+    print("\nWariant {}:".format(wariant))
+    zebrane, pominiete = pobierz_wariant(args.adres, wariant)
+    if pominiete:
+      print("  nierozpoznane warstwy (pominiete): {}".format(", ".join(pominiete)))
+    braki = [r for r in WYMAGANE_ROLE if r not in zebrane]
+    if braki:
+      niekompletne[wariant] = braki
+      print("  BRAK warstw: {} — GPKG nie powstanie".format(", ".join(braki)))
+      continue
     print("  skladam GPKG:")
     cel, ile = zloz_gpkg(wariant, zebrane)
     print("  -> {} ({} warstw, {:.1f} MB)".format(
         cel, ile, os.path.getsize(cel) / 1048576))
 
     if not kontekst_zlozony:
-      sciezka = os.path.join(KATALOG, PLIK_KONTEKSTU)
+      sciezka = os.path.join(wersje.katalog_danych(), PLIK_KONTEKSTU)
       if not os.path.exists(sciezka):
         print("  skladam warstwy wspolne (raz dla wszystkich wariantow):")
         sciezka, ile_k = zloz_kontekst(zebrane)
         print("  -> {} ({} warstw, {:.1f} MB)".format(
             sciezka, ile_k, os.path.getsize(sciezka) / 1048576))
       kontekst_zlozony = True
-    print()
+
+  if niekompletne:
+    # Najpewniej nowe wydanie zmienilo nazwy warstw — wtedy trzeba dopisac je
+    # do ROLE, a nie liczyc dalej na tym, co sie rozpoznalo.
+    raise SystemExit(
+        "\nWarianty bez wymaganych warstw: {}.\nSprawdz nierozpoznane warstwy "
+        "wyzej i dopisz ich nazwy do ROLE.".format(
+            "; ".join("{} ({})".format(w, ", ".join(b))
+                      for w, b in niekompletne.items())))
+  print("\nGotowe: {}".format(wersje.opis(wersja)))
