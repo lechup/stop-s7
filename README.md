@@ -80,6 +80,14 @@ rozpakowaniu do `stes-2025.11.03`; ręcznie robi to
 .venv/bin/python testy.py --przegladarka  # dodatkowo klika stronę, ~40 s
 ```
 
+Testy w przeglądarce szukają Chrome'a w `PATH`; inną przeglądarkę wskazuje
+zmienna `CHROME`, np. Chromium z Playwright (`uvx playwright install chromium`):
+
+```bash
+CHROME=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome) \
+  .venv/bin/python testy.py --przegladarka
+```
+
 Trzy grupy, każda odpowiada na inne pytanie:
 
 | grupa | co sprawdza | czego wymaga |

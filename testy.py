@@ -467,10 +467,14 @@ def _w_przegladarce(skrypt_testu, sekundy=30, start=None):
   if not os.path.isdir(DANE):
     raise Pominiete("brak docs/dane — uruchom eksport_web.py")
   start = start or "#{}/12/49.95/19.93".format(_wariant_testowy())
-  chrome = next((s for s in ("google-chrome", "google-chrome-stable", "chromium")
-                 if shutil.which(s)), None)
+  # CHROME wskazuje przegladarke spoza PATH, np. Chromium z Playwright:
+  # CHROME=~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome
+  chrome = os.environ.get("CHROME") or next(
+      (s for s in ("google-chrome", "google-chrome-stable", "chromium")
+       if shutil.which(s)), None)
   if not chrome:
-    raise Pominiete("brak Chrome — pomijam testy w przegladarce")
+    raise Pominiete("brak Chrome — pomijam testy w przegladarce "
+                    "(albo wskaz go zmienna CHROME)")
 
   harness = os.path.join(KATALOG, "docs", "_harness.html")
   with open(harness, "w", encoding="utf-8") as f:
