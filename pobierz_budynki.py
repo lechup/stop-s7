@@ -58,6 +58,17 @@ LIMIT_CZASU = 300      # [s]; pierwsze zadanie potrafi isc ponad 100 s
 KATALOG = "budynki"
 KATALOG_STRON = os.path.join(KATALOG, "strony")
 WYNIK = os.path.join(KATALOG, "budynki.gpkg")
+
+# Pobranie z wrzesnia 2026 — ostatnie, w ktorym usluga podawala liczbe
+# kondygnacji dla powiatu myslenickiego (4 117 budynkow). W grudniu 2026
+# pola KONDYGNACJE_* przychodza tam puste; powiat krakowski i Krakow nie
+# podawaly ich nigdy. Uzupelniamy z tego pliku budynki o tym samym
+# identyfikatorze i obrysie (patrz uzupelnij_kondygnacje).
+POPRZEDNIE_KONDYGNACJE = "_pobrane/budynki-2026.09/budynki.gpkg"
+POLA_KONDYGNACJI = ["KONDYGNACJE_NADZIEMNE", "KONDYGNACJE_PODZIEMNE"]
+# Czesc wspolna / suma obrysow — ponizej tego to juz inny budynek pod tym
+# samym numerem (przebudowa, nowy pomiar), wiec stara liczba nie pasuje.
+ZGODNOSC_OBRYSU = 0.9
 def korytarz():
   """Korytarz i lacznice wszystkich wydan i wariantow + najdalsza strefa."""
   slady = []
@@ -271,6 +282,37 @@ def zloz(pliki, obszar):
   return budynki
 
 
+def uzupelnij_kondygnacje(budynki, sciezka=POPRZEDNIE_KONDYGNACJE):
+  """Liczba kondygnacji z poprzedniego pobrania tam, gdzie teraz jej brak.
+
+  Bierze tylko budynek o tym samym ID_BUDYNKU, ktorego obrys pokrywa sie
+  z obecnym co najmniej w ZGODNOSC_OBRYSU, i tylko prawdziwa liczbe — nie
+  "brak_uprawnień". Bez pliku z wrzesnia zostawia dane bez zmian."""
+  if not os.path.exists(sciezka):
+    print("  brak {} — kondygnacje tylko z biezacego pobrania".format(sciezka))
+    return budynki
+  stare = gpd.read_file(sciezka).to_crs(budynki.crs)
+  znane = stare[POLA_KONDYGNACJI[0]].notna() & (
+      stare[POLA_KONDYGNACJI[0]] != "brak_uprawnień")
+  stare = stare[znane & stare["ID_BUDYNKU"].notna()].drop_duplicates("ID_BUDYNKU")
+  stare = stare.set_index("ID_BUDYNKU")
+
+  puste = budynki[POLA_KONDYGNACJI[0]].isna() & budynki["ID_BUDYNKU"].isin(stare.index)
+  kandydaci = budynki[puste]
+  poprzednie = stare.loc[kandydaci["ID_BUDYNKU"]]
+  obecne = kandydaci.geometry.values
+  dawne = poprzednie.geometry.values
+  zgodnosc = (shapely.area(shapely.intersection(obecne, dawne))
+              / shapely.area(shapely.union(obecne, dawne)))
+  wybrane = kandydaci.index[zgodnosc >= ZGODNOSC_OBRYSU]
+  for pole in POLA_KONDYGNACJI:
+    budynki.loc[wybrane, pole] = stare.loc[
+        budynki.loc[wybrane, "ID_BUDYNKU"], pole].values
+  print("  kondygnacje z {}: {} budynkow (odrzucone przez obrys: {})".format(
+      sciezka, len(wybrane), len(kandydaci) - len(wybrane)))
+  return budynki
+
+
 def sprawdz_polozenie(budynki, obszar):
   """Kontrola kolejnosci osi — zla zamiana daje budynki gdzie indziej w Polsce."""
   if budynki.empty:
@@ -315,6 +357,7 @@ if __name__ == "__main__":
   pliki = pobierz_kafle(granice, obszar, od_nowa=args.od_nowa)
   budynki = zloz(pliki, obszar)
   sprawdz_polozenie(budynki, obszar)
+  budynki = uzupelnij_kondygnacje(budynki)
 
   os.makedirs(KATALOG, exist_ok=True)
   budynki.to_file(WYNIK, driver="GPKG", layer="budynki")

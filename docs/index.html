@@ -229,7 +229,10 @@
         śladu drogi liczymy więc narysowany pas 80&nbsp;m (40&nbsp;m od osi
         w każdą stronę), od którego GDDKiA liczy budynki do wyburzenia.
         Pas odczytaliśmy z rysunku z dokładnością do kilku metrów, a liczby
-        nie są wprost porównywalne z wydaniem z listopada 2025.</p>
+        nie są wprost porównywalne z wydaniem z listopada 2025. Tunele mają
+        od 2 do 10&nbsp;km i będą najpewniej drążone, a nad tunelem drążonym
+        domy zostają, więc pas nad tunelem pokazujemy osobno i nie liczymy go
+        do wyburzeń — tak samo liczy GDDKiA.</p>
       <div class="warianty" id="warianty"></div>
       <p class="info" id="opis-wariantu" style="margin-top:8px"></p>
     </div>
@@ -260,7 +263,8 @@
           <a href="#" id="kondygnacje-zadne">żadne</a></p>
         <p class="uwaga">EGiB podaje liczbę kondygnacji nierówno — część
         rekordów jej nie ma, a przy części usługa zwraca „brak uprawnień”,
-        bo darmowy dostęp nie obejmuje tego atrybutu.</p>
+        bo darmowy dostęp nie obejmuje tego atrybutu. W powiecie myślenickim
+        liczby są z września 2026 — w grudniu usługa przestała je podawać.</p>
       </details>
       <label class="przelacznik"><input type="checkbox" data-warstwa="adresy" checked> adresy (PRG)</label>
       <div id="warstwa-dzialek">
@@ -319,12 +323,16 @@
 
     <div class="sekcja">
       <p class="uwaga"><strong>To wyliczenie, nie oficjalna lista wywłaszczeń.</strong>
-      Ślad drogi odtworzono z linii krawędzi jezdni i skarp — obrys zajęcia terenu
-      nie został opublikowany. Punkt adresowy to współrzędna, a nie obrys budynku.
-      Kategoria
+      Punkt adresowy to współrzędna, a nie obrys budynku.
+      <span id="zastrzezenia-sladu">Ślad drogi odtworzono z linii krawędzi
+      jezdni i skarp — obrys zajęcia terenu nie został opublikowany. Kategoria
       „nad tunelem” zakłada budowę odkrywkową, czego materiały nie rozstrzygają,
       a „w łącznicach” — szerokość ślimaka węzła, bo materiały rysują go samą
-      kreską. Działki pochodzą z materiałów STEŚ, nie wprost z ewidencji.
+      kreską. Działki pochodzą z materiałów STEŚ, nie wprost z ewidencji.</span>
+      <span id="zastrzezenia-arkuszy" hidden>Pas drogi odczytano z rysunków
+      GDDKiA 1:10&nbsp;000 z dokładnością do kilku metrów — to pas 80&nbsp;m,
+      a nie obrys zajęcia terenu. „Nad tunelem” to pas 30&nbsp;m od osi tunelu;
+      nad tunelem drążonym domy zostają, więc nie liczy się do wyburzeń.</span>
       <a href="metoda.html"><strong>Jak to policzono i czego nie wiemy</strong></a>
       · <a href="osadz.html">umieść mapę u siebie</a>
       · <a href="https://github.com/lechup/stop-s7">kod na GitHubie</a>.</p>
@@ -796,7 +804,7 @@ function odswiezLiczby() {
     };
     for (const warstwa of ["adresy", "budynki", "dzialki"]) {
       wiersz.querySelector('[data-liczba="' + warstwa + '"]').textContent =
-        warstwa === "dzialki" && wydanieBezDzialek()
+        warstwa === "dzialki" && wydanieZArkuszy()
           ? "—" : liczby[warstwa].toLocaleString("pl-PL");
     }
     const wlaczona = strefaWlaczona(strefa);
@@ -813,7 +821,7 @@ function odswiezLiczby() {
   document.getElementById("razem-budynki").textContent = sumaB.toLocaleString("pl-PL");
   // Zero znaczyloby, ze droga nie tyka zadnej dzialki — a tu po prostu ich nie ma.
   document.getElementById("razem-dzialki").textContent =
-    wydanieBezDzialek() ? "—" : sumaD.toLocaleString("pl-PL");
+    wydanieZArkuszy() ? "—" : sumaD.toLocaleString("pl-PL");
 }
 
 function warstwaWlaczona(nazwa) {
@@ -919,8 +927,12 @@ function opisObiektu(p) {
       " 8 m od osi — nie wlicza się do śladu drogi</span>";
   }
   if (p.warstwa === "korytarz") {
-    return "<strong>" + (p.rodzaj === "tunel" ? "Pas nad tunelem" : "Ślad drogi") +
-           "</strong><br>wariant " + wariantAktywny;
+    const naziemny = wydanieZArkuszy() ? "Pas drogi 80 m" : "Ślad drogi";
+    return "<strong>" + (p.rodzaj === "tunel" ? "Pas nad tunelem" : naziemny) +
+           "</strong><br>wariant " + wariantAktywny +
+           (p.rodzaj === "tunel" && wydanieZArkuszy()
+             ? '<br><span class="uwaga">30 m od osi tunelu; tunel najpewniej ' +
+               "drążony, więc bez wyburzeń</span>" : "");
   }
   if (p.warstwa === "dzialki") {
     const tytul = [p.nr ? "dz. " + p.nr : "", p.obreb ? "obręb " + p.obreb : ""]
@@ -958,7 +970,7 @@ function opisObiektu(p) {
       kond.push(p.KONDYGNACJE_PODZIEMNE + " podziemne");
     if (kond.length) wiersze.push("kondygnacje: " + kond.join(", "));
     wiersze.push(przyDrodze(p.strefa)
-      ? "<strong>" + p.strefa + "</strong>"
+      ? opisStrefyPrzyDrodze(p.strefa)
       : (p.strefa || "") + (p.odleglosc_m != null ? " (" + p.odleglosc_m + " m)" : ""));
     wiersze.push('<span class="uwaga">EGiB, wariant ' + wariantAktywny + "</span>");
     return wiersze.join("<br>");
@@ -985,7 +997,7 @@ function opisObiektu(p) {
   }
   const ulica = [p.NAZWA_ULC, p.NUMER_PORZ].filter(Boolean).join(" ");
   const strefa = przyDrodze(p.strefa)
-    ? "<strong>" + p.strefa + "</strong>"
+    ? opisStrefyPrzyDrodze(p.strefa)
     : (p.strefa || "") + " (" + (p.odleglosc_m ?? "?") + " m)";
   return "<strong>" + (ulica || p.NUMER_PORZ || "adres") + "</strong><br>" +
          [p.KOD_POCZT, p.NAZWA_MSC].filter(Boolean).join(" ") + "<br>" + strefa +
@@ -1370,6 +1382,8 @@ function odswiezWyborWydania() {
   // przelaczniki i wyszukiwarka nie mialyby czego pokazac. Zamiast wyszukiwarki
   // mowimy wprost, gdzie dzialki sa.
   const zArkuszy = aktywne.metoda === "korytarz";
+  document.getElementById("zastrzezenia-sladu").hidden = zArkuszy;
+  document.getElementById("zastrzezenia-arkuszy").hidden = !zArkuszy;
   document.getElementById("warstwa-dzialek").hidden = zArkuszy;
   document.getElementById("warstwa-lacznic").hidden = zArkuszy;
   document.getElementById("szukaj-dzialki").hidden = zArkuszy;
@@ -1399,8 +1413,19 @@ function odswiezWyborWydania() {
   }
 }
 
-function wydanieBezDzialek() {
+// Wydanie odczytane z arkuszy GDDKiA: bez dzialek i lacznic, a pas nad
+// tunelem nie liczy sie do wyburzen (tunele 2-10 km, najpewniej drazone).
+function wydanieZArkuszy() {
   return Boolean(wydanieAktywne) && opisWydania(wydanieAktywne).metoda === "korytarz";
+}
+
+// Strefa przylegajaca do drogi idzie w dymku pogrubiona. Przy wydaniu
+// z arkuszy "nad tunelem" musi dopowiedziec, ze to nie wyburzenie — inaczej
+// wygladaloby tak samo jak "w śladzie".
+function opisStrefyPrzyDrodze(strefa) {
+  return "<strong>" + strefa + "</strong>" +
+    (strefa === "nad tunelem" && wydanieZArkuszy()
+      ? "<br>poza wyburzeniami: nad tunelem drążonym budynki zostają" : "");
 }
 
 function ustawWydanie(id) {

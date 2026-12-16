@@ -355,11 +355,11 @@ def _dopisz_strefy(wiersz, przedrostek, strefy):
   for nazwa in nazwy_stref():
     wiersz["{} {}".format(przedrostek, nazwa)] = int(liczby.get(nazwa, 0))
 
-  wiersz[przedrostek] = (wiersz["{} {}".format(przedrostek, W_SLADZIE)]
-                         + wiersz["{} {}".format(przedrostek, NAD_TUNELEM)]
-                         + wiersz["{} {}".format(przedrostek, W_LACZNICACH)])
+  wiersz[przedrostek] = sum(wiersz["{} {}".format(przedrostek, s)]
+                           for s in strefy_rozbiorki())
 
-  narastajaco = wiersz[przedrostek]
+  narastajaco = sum(wiersz["{} {}".format(przedrostek, s)]
+                    for s in (W_SLADZIE, NAD_TUNELEM, W_LACZNICACH))
   poprzedni = 0
   for prog in consts.STREFY:
     narastajaco += wiersz["{} {}-{} m".format(przedrostek, poprzedni, prog)]
@@ -635,10 +635,11 @@ def podsumuj(wariant, adresy, budynki=None, teren=None):
   # lacznicy ma przyjeta szerokosc (consts.SZEROKOSC_LACZNICY), wiec te kilka
   # obiektow niesie zalozenie — dlatego "w łącznicach" zostaje tez osobna
   # kolumna, zeby dalo sie je odliczyc.
-  wiersz[DO_ROZBIORKI] = (wiersz[W_SLADZIE] + wiersz[NAD_TUNELEM]
-                          + wiersz[W_LACZNICACH])
+  wiersz[DO_ROZBIORKI] = sum(wiersz[s] for s in strefy_rozbiorki())
 
-  narastajaco = wiersz[DO_ROZBIORKI]
+  # Kolumny narastajace licza wszystko, co lezy w zerowej odleglosci od drogi,
+  # takze nad tunelem drazonym — "≤20 m" to odleglosc, a nie rozbiorka.
+  narastajaco = wiersz[W_SLADZIE] + wiersz[NAD_TUNELEM] + wiersz[W_LACZNICACH]
   poprzedni = 0
   for prog in consts.STREFY:
     narastajaco += wiersz["{}-{} m".format(poprzedni, prog)]
@@ -682,6 +683,14 @@ def naglowek_wydania():
   return "Wydanie materiałów STEŚ z {}.".format(wersje.czytelna(wersje.biezaca()))
 
 
+def _nad_tunelem(wariant):
+  """Liczba adresow nad tunelem z pelnej listy wariantu (wariant-X-adresy.csv)."""
+  plik = os.path.join(wersje.katalog_wynikow(), "wariant-{}-adresy.csv".format(wariant))
+  if not os.path.exists(plik):
+    return "—"
+  return int((pd.read_csv(plik, usecols=["strefa"])["strefa"] == NAD_TUNELEM).sum())
+
+
 def zapisz_liste_rozbiorek():
   """Czytelna lista adresow do rozbiorki, pogrupowana po miejscowosciach.
 
@@ -709,8 +718,14 @@ def zapisz_liste_rozbiorek():
   L.append(">")
   L.append("> - punkt adresowy PRG to współrzędna, a nie obrys budynku — dom może stać")
   L.append(">   kilka metrów od punktu, więc pojedyncze trafienia mogą być mylne,")
-  L.append("> - kategoria „nad tunelem” zakłada budowę metodą odkrywkową, czego materiały")
-  L.append(">   nie rozstrzygają; nad tunelem drążonym budynki zostają,")
+  if NAD_TUNELEM in strefy_rozbiorki():
+    L.append("> - kategoria „nad tunelem” zakłada budowę metodą odkrywkową, czego materiały")
+    L.append(">   nie rozstrzygają; nad tunelem drążonym budynki zostają,")
+  else:
+    L.append("> - adresów „nad tunelem” (30 m od osi tunelu) nie ma na liście: tunele")
+    L.append(">   mają 2–10 km i będą najpewniej drążone, a nad tunelem drążonym budynki")
+    L.append(">   zostają; materiały metody budowy nie podają, a GDDKiA też liczy budynki")
+    L.append(">   tylko na odcinkach naziemnych,")
   if z_arkuszy:
     L.append("> - węzły i łącznice nie są policzone — arkusze rysują węzeł samym kółkiem,")
   else:
@@ -722,8 +737,12 @@ def zapisz_liste_rozbiorek():
   L.append("> Metoda, kalibracja i kontrole: README.md i warstwy.md w repozytorium")
   L.append("> <https://github.com/lechup/stop-s7>")
   L.append("")
-  L.append("Poniżej punkty adresowe leżące w śladzie drogi, w pasie wykopu nad")
-  L.append("tunelem albo w łącznicach węzłów, pogrupowane po miejscowościach.")
+  if z_arkuszy:
+    L.append("Poniżej punkty adresowe leżące w pasie 80 m odcinków naziemnych,")
+    L.append("pogrupowane po miejscowościach.")
+  else:
+    L.append("Poniżej punkty adresowe leżące w śladzie drogi, w pasie wykopu nad")
+    L.append("tunelem albo w łącznicach węzłów, pogrupowane po miejscowościach.")
   L.append("")
   for wariant in wersje.warianty():
     plik = os.path.join(wersje.katalog_wynikow(), "wariant-{}-rozbiorka.csv".format(wariant))
@@ -735,12 +754,16 @@ def zapisz_liste_rozbiorek():
     if adresy.empty:
       L.append("_Brak adresów._\n")
       continue
-    L.append("Razem: **{}** adresów ({} w śladzie, {} nad tunelem, "
-             "{} w łącznicach węzłów).".format(
-                 len(adresy),
-                 int((adresy["strefa"] == W_SLADZIE).sum()),
-                 int((adresy["strefa"] == NAD_TUNELEM).sum()),
-                 int((adresy["strefa"] == W_LACZNICACH).sum())))
+    if NAD_TUNELEM in strefy_rozbiorki():
+      L.append("Razem: **{}** adresów ({} w śladzie, {} nad tunelem, "
+               "{} w łącznicach węzłów).".format(
+                   len(adresy),
+                   int((adresy["strefa"] == W_SLADZIE).sum()),
+                   int((adresy["strefa"] == NAD_TUNELEM).sum()),
+                   int((adresy["strefa"] == W_LACZNICACH).sum())))
+    else:
+      L.append("Razem: **{}** adresów. Nad tunelem, poza listą: {}.".format(
+          len(adresy), _nad_tunelem(wariant)))
     L.append("")
     adresy = adresy.assign(_klucz=adresy["NUMER_PORZ"].map(_klucz_numeru))
     for msc, grupa in adresy.groupby("NAZWA_MSC", sort=True, dropna=False):
@@ -926,9 +949,9 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
     podstawa = os.path.join(wersje.katalog_wynikow(), "wariant-{}".format(wariant))
     adresy.drop(columns="geometry").to_csv(podstawa + "-adresy.csv", index=False)
 
-    # Lista do rozbiorki: slad powierzchniowy + pas odkrywki nad tunelem.
-    rozbiorka = adresy[adresy["strefa"].isin(
-        [W_SLADZIE, NAD_TUNELEM, W_LACZNICACH])]
+    # Lista do rozbiorki: slad powierzchniowy + pas odkrywki nad tunelem
+    # (bez niego w wydaniu z arkuszy, patrz strefy_rozbiorki).
+    rozbiorka = adresy[adresy["strefa"].isin(strefy_rozbiorki())]
     rozbiorka = rozbiorka.assign(
         _klucz=rozbiorka["NUMER_PORZ"].map(_klucz_numeru)).sort_values(
         ["NAZWA_MSC", "NAZWA_ULC", "_klucz"], na_position="first").drop(
@@ -980,10 +1003,12 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
                                warstwy.get("lacznice")))
     wiersz = podsumuj(wariant, adresy, budynki, teren)
     podsumowania.append(wiersz)
-    postep("  do rozbiorki {} ({} w sladzie + {} nad tunelem "
-           "+ {} w lacznicach), ≤200 m {}".format(
-               wiersz[DO_ROZBIORKI], wiersz[W_SLADZIE], wiersz[NAD_TUNELEM],
-               wiersz[W_LACZNICACH], wiersz["≤{} m".format(consts.STREFY[-1])]))
+    postep("  do rozbiorki {} ({}){}, ≤200 m {}".format(
+        wiersz[DO_ROZBIORKI],
+        " + ".join("{} {}".format(wiersz[s], s) for s in strefy_rozbiorki()),
+        "" if NAD_TUNELEM in strefy_rozbiorki()
+        else ", osobno {} {}".format(NAD_TUNELEM, wiersz[NAD_TUNELEM]),
+        wiersz["≤{} m".format(consts.STREFY[-1])]))
     if budynki is not None:
       postep("  budynkow w korytarzu {} (mieszkalnych {}), ≤200 m {}".format(
           wiersz[BUDYNKI], wiersz[BUDYNKI_MIESZKALNE],
@@ -1058,8 +1083,24 @@ def informacje_o_danych():
 def wydanie_z_arkuszy():
   """Czy biezace wydanie ma gotowy pas z arkuszy GDDKiA zamiast linii jezdni
   i skarp — wtedy opisy metody w listach musza mowic co innego."""
-  return any(consts.WARSTWA_KORYTARZA in geometria.nazwy_warstw(w)
-             for w in wersje.warianty())
+  pamiec = wersje.podreczna("z_arkuszy")
+  if "wynik" not in pamiec:
+    pamiec["wynik"] = any(consts.WARSTWA_KORYTARZA in geometria.nazwy_warstw(w)
+                          for w in wersje.warianty())
+  return pamiec["wynik"]
+
+
+def strefy_rozbiorki():
+  """Kategorie wliczane do "do rozbiórki" (i do sumy budynkow w korytarzu).
+
+  Pas nad tunelem liczy sie do rozbiorki przy zalozeniu odkrywki. W wydaniu
+  z arkuszy GDDKiA tunele maja 2-10 km i beda najpewniej drazone, a nad
+  tunelem drazonym budynki zostaja — tam "nad tunelem" idzie osobno, poza
+  rozbiorka (decyzja z 16.12.2026). Tak samo licza GDDKiA: budynki do 40 m
+  od osi tylko na odcinkach naziemnych."""
+  if wydanie_z_arkuszy():
+    return [W_SLADZIE, W_LACZNICACH]
+  return [W_SLADZIE, NAD_TUNELEM, W_LACZNICACH]
 
 
 def braki_sladu(nazwy):

@@ -134,12 +134,22 @@ korytarz to ślad złożony z linii jezdni i skarp, średnio 46–49 m szerokoś
 Tu jest to pas 80 m narysowany przez GDDKiA, ten sam, od którego GDDKiA liczy
 budynki „do 40 m od osi”. Do tego:
 
+- **„nad tunelem” nie wlicza się do „do rozbiórki”.** Tunele mają 2–10 km
+  i będą najpewniej drążone (patrz [Tunele](#tunele)),
 - **nie ma łącznic.** Węzły są na arkuszu tylko kółkiem, więc kategoria
   „w łącznicach” jest pusta,
 - **nie ma działek.** Arkusze nie niosą ewidencji, więc kolumny działek
   i zajętej powierzchni są puste, a nie zerowe,
 - **osuwiska z `kontekst.gpkg` sięgają tylko do szerokości 49,958°.** Odcinek
   Kliny–Sidzina nowych wariantów nie jest nimi pokryty.
+
+Wyniki (paczka PRG z 15.12.2026, EGiB z 16.12.2026):
+
+| wariant | adresy do rozbiórki | nad tunelem, poza rozbiórką | adresy ≤200 m | budynki mieszkalne w pasie |
+|---|---|---|---|---|
+| W9 | 53 | 53 | 1 093 | 55 |
+| W12 | 6 | 91 | 962 | 9 |
+| W14 | 44 | 52 | 894 | 43 |
 
 Strona pokazuje przy tym wydaniu notę o metodzie (`"metoda": "korytarz"`
 w `wersje.json`).
@@ -249,18 +259,18 @@ drogi, reszta to obiekty, które tyka wyłącznie węzeł:
 
 | wariant | zajęte [ha] | łącznice [ha] | adresy | budynki | działki |
 |---|---|---|---|---|---|
-| A | 163,5 | 15,6 | 11 | 10 | 214 |
-| B | 164,7 | 9,9 | 16 | 32 | 113 |
-| C | 157,6 | 9,2 | 7 | 11 | 144 |
-| D | 159,0 | **23,7** | 11 | 33 | **367** |
+| A | 163,5 | 15,6 | 11 | 17 | 214 |
+| B | 164,7 | 9,9 | 16 | 34 | 113 |
+| C | 157,6 | 9,2 | 7 | 16 | 144 |
+| D | 159,0 | **22,2** | 11 | 34 | **367** |
 | E | 145,8 | 12,8 | 5 | 16 | 113 |
-| F | 201,2 | 19,3 | 24 | 54 | 215 |
+| F | 201,2 | 19,3 | 24 | 55 | 215 |
 
 Najciekawszy jest wariant D: ma **najmniejszy ślad drogi** ze wszystkich, ale
 **najbardziej rozbudowane węzły**. Dopóki liczyło się sam ślad, wyprzedzał
 wariant C o 240 działek; po doliczeniu łącznic przewaga topnieje do **17**.
 To samo w drugą stronę dotyczy F, który wypadał najgorzej i po doliczeniu
-węzłów wypada jeszcze gorzej — 54 budynki stoją tam w samych łącznicach.
+węzłów wypada jeszcze gorzej — 55 budynków stoi tam w samych łącznicach.
 
 Łącznice wchodzą do **wszystkich** miar na równi ze śladem: do `do rozbiórki`,
 do liczby i powierzchni zajętych działek, a także do hektarów osuwisk, terenów
@@ -298,6 +308,14 @@ do rozbiórki  =  w śladzie  +  nad tunelem
 Pas wykopu przyjęto jako ±30 m od osi tunelu — tyle, ile wynosi połowa
 zmierzonej szerokości śladu na powierzchni (47,7–57,9 m). Steruje tym
 `SZEROKOSC_ODKRYWKI` w [consts.py](consts.py).
+
+W wydaniu 2026.12.11 jest inaczej. Tunele mają tam 2–10 km i będą najpewniej
+drążone, więc `nad tunelem` zostaje osobną kolumną, ale **nie wlicza się do
+`do rozbiórki`** ani do sumy budynków w korytarzu. Tak samo liczy GDDKiA:
+budynki do 40 m od osi tylko na odcinkach naziemnych. Kolumny narastające
+`≤20 m` … `≤200 m` obejmują te adresy dalej, bo mówią o odległości, a nie
+o rozbiórce. Które kategorie wchodzą do rozbiórki, rozstrzyga
+`strefy_rozbiorki()` w [functions.py](functions.py).
 
 **Strefy** są rozłączne (`w śladzie`, `nad tunelem`, `w łącznicach`, `0-20 m`,
 `20-30 m`, `30-50 m`, `50-200 m`), a obok nich raport podaje kolumny narastające
@@ -359,20 +377,21 @@ liczby w dalszych strefach są mylące — w pasie 50–200 m sporą część st
 stodoły, garaże i budynki gospodarcze, a pytanie brzmi zwykle „ilu ludzi to
 dotyczy”, nie „ile obiektów stoi”.
 
-Skala rozbieżności dla śladu z pasem nad tunelem:
+Skala rozbieżności dla całej drogi (ślad, pas nad tunelem i łącznice),
+wydanie 2025.11.03:
 
 | wariant | adresy „do rozbiórki" | budynki | budynki mieszkalne |
 |---|---|---|---|
-| A | 116 | 225 | 132 |
-| B | 110 | 197 | 117 |
-| C | 150 | 266 | 160 |
-| D | 69 | 144 | 78 |
-| E | 61 | 123 | 74 |
-| F | 115 | 216 | 130 |
+| A | 136 | 250 | 151 |
+| B | 133 | 257 | 156 |
+| C | 163 | 292 | 177 |
+| D | 80 | 179 | 96 |
+| E | 70 | 143 | 86 |
+| F | 148 | 281 | 167 |
 
-Dwukrotna różnica w kolumnie `budynki` to w większości zabudowa gospodarcza.
-Po zawężeniu do mieszkalnych zostaje kilkanaście procent w górę względem
-liczby adresów.
+Blisko dwukrotna różnica w kolumnie `budynki` to w większości zabudowa
+gospodarcza. Po zawężeniu do mieszkalnych zostaje od 9 do 23 procent w górę
+względem liczby adresów.
 
 Pokrycie obu zbiorów nie jest pełne: w korytarzu wariantu A **76%** punktów
 adresowych leży wewnątrz jakiegoś obrysu z EGiB (w samym śladzie 70%).
@@ -418,8 +437,8 @@ Obie kategorie liczone są w tej samej siatce stref co reszta. Rozkład:
 | A | **1** / 2 | 0 / 1 |
 | B | 0 / 1 | 0 / 0 |
 | C | 0 / 6 | 0 / 0 |
-| D | 0 / 9 | 0 / 1 |
-| E | 0 / 9 | 0 / **8** |
+| D | 0 / 10 | 0 / 1 |
+| E | 0 / 13 | 0 / **8** |
 | F | 0 / 4 | 0 / 0 |
 
 Ten jeden budynek oświatowy w śladzie wariantu A to **Szkoła Podstawowa nr 1
@@ -428,7 +447,7 @@ im. Adama Mickiewicza w Świątnikach Górnych** (1331 m²). Leży w strefie
 odkrywkowej znika razem z resztą pasa.
 
 Warto zestawić to z liczbą rozbiórek: wariant E wypada najlepiej pod względem
-budynków w korytarzu (123), ale ma najwięcej obiektów oświatowych i zdrowotnych
+budynków w korytarzu (143), ale ma najwięcej obiektów oświatowych i zdrowotnych
 w pasie 200 m.
 
 **Czego EGiB nie powie.** Remizy OSP nie mają własnej klasy — trafiają do `i`
@@ -451,7 +470,7 @@ użycia:
 
 **W tych korytarzach to jednak nie ma znaczenia.** Wśród budynków mieszkalnych
 w śladzie i nad tunelem nie ma ani jednego czterokondygnacyjnego w żadnym
-wariancie; mediana powierzchni zabudowy to 108–123 m², a największy budynek
+wariancie; mediana powierzchni zabudowy to 109–121 m², a największy budynek
 mieszkalny ma 399 m². To zabudowa jednorodzinna, więc przybliżenie „jeden
 budynek ≈ jedno gospodarstwo domowe" się broni.
 
@@ -612,10 +631,12 @@ zerowałoby jej własną liczbę.
 
 Filtr kondygnacji ma kubełki `1`, `2`, `3`, `4+` oraz dwa osobne na braki:
 **`brak uprawnień`** i **`nieznana`**. To rozróżnienie jest istotne, bo znaczą
-co innego — przy 17% budynków usługa WFS zwraca dosłowne `brak_uprawnień`
-(atrybut istnieje, ale darmowy dostęp go nie obejmuje), a przy 37% wartości
-po prostu nie ma. Razem daje to ponad połowę budynków bez użytecznej liczby
-kondygnacji i strona mówi o tym wprost. Zaznaczyć można dowolną kombinację, a wybór działa
+co innego — przy 20% budynków usługa WFS zwraca dosłowne `brak_uprawnień`
+(atrybut istnieje, ale darmowy dostęp go nie obejmuje), a przy 45% wartości
+po prostu nie ma. Razem daje to prawie dwie trzecie budynków bez użytecznej
+liczby kondygnacji i strona mówi o tym wprost. Część znanych liczb pochodzi
+z pobrania z września 2026 — patrz [Obrysy budynków (EGiB)](#obrysy-budynków-egib).
+Zaznaczyć można dowolną kombinację, a wybór działa
 jednocześnie na mapę i na statystyki: można obejrzeć same domy mieszkalne,
 albo mieszkalne razem z oświatą i opieką zdrowotną. Wybór przeżywa zmianę
 wariantu.
@@ -892,6 +913,16 @@ właściwego kształtu przycinamy już lokalnie. Prostokąt opisany na obszarze
 skrypt dzieli na **kafle**, aż każdy ma mniej niż 1000 obiektów i mieści się
 w jednym żądaniu. Kafle, które nie dotykają korytarza, pomija. Wynik to
 `budynki/budynki.gpkg`: 11 617 budynków, 3,8 MB, stan z 16.12.2026.
+
+**Kondygnacje są częściowo z września 2026.** W grudniu usługa przestała
+podawać liczbę kondygnacji w powiecie myślenickim: pola przychodzą puste,
+a we wrześniu miało je 4 117 budynków. Powiat krakowski i Kraków nie podawały
+jej nigdy. `pobierz_budynki.py` bierze więc liczbę kondygnacji z pobrania
+wrześniowego (`_pobrane/budynki-2026.09/budynki.gpkg`), ale tylko dla
+budynku o tym samym `ID_BUDYNKU` i obrysie pokrywającym się w co najmniej
+90%. Tak uzupełnionych jest 4 053 budynków; 5 odpadło przez inny obrys.
+Budynki, które doszły w grudniu, liczby kondygnacji nie mają. Bez pliku
+wrześniowego skrypt zostawia dane takie, jakie podała usługa.
 
 Prostokąt jest też zabezpieczony. W grudniu 2026 jedna linia w łącznicach
 wariantu D, zapisana we współrzędnych innego układu, rozciągnęła go na pół

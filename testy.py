@@ -783,6 +783,31 @@ setTimeout(() => zglos({
           wynik["przyciski"], len(wpis["warianty"])))
 
 
+@dla_kazdego_wydania
+def test_przegladarka_zastrzezenia_metody():
+  """Strona opisuje metode tego wydania, ktore pokazuje.
+
+  Wydanie z arkuszy GDDKiA nie ma sladu z linii jezdni i skarp, a pas nad
+  tunelem nie liczy sie tam do wyburzen — zastrzezenia z wydania 2025 bylyby
+  przy nim nieprawdziwe, i odwrotnie. To samo mowi dymek adresu nad tunelem."""
+  wpis = next(w for w in spis_wydan()["wersje"] if w["id"] == wydanie())
+  z_arkuszy = wpis.get("metoda") == "korytarz"
+  wynik = _w_przegladarce("""
+setTimeout(() => zglos({
+  slad: !dok().getElementById("zastrzezenia-sladu").hidden,
+  arkusze: !dok().getElementById("zastrzezenia-arkuszy").hidden,
+  metoda: !dok().getElementById("metoda-wydania").hidden,
+  dymek: okno().opisObiektu({ NAZWA_ULC: "Testowa", NUMER_PORZ: "1",
+                              strefa: "nad tunelem" }),
+}), 5000);""")
+  widoczne = {k: wynik[k] for k in ("slad", "arkusze", "metoda")}
+  assert widoczne == {"slad": not z_arkuszy, "arkusze": z_arkuszy,
+                      "metoda": z_arkuszy}, (
+      "wydanie {} ({}): {}".format(wydanie(), wpis.get("metoda", "slad"), widoczne))
+  assert ("poza wyburzeniami" in wynik["dymek"]) == z_arkuszy, (
+      "wydanie {}: dymek adresu nad tunelem: {}".format(wydanie(), wynik["dymek"]))
+
+
 # --------------------------------------------------------------------------
 
 def main():
