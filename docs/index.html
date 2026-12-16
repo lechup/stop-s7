@@ -1153,16 +1153,8 @@ function tabelaDlaAdresu(wiersz) {
     // konsultacyjne — przy pisaniu uwag ma to znaczenie proceduralne.
     const km = wiersz[7][n] || {};
     if (wiele) html += wierszWydania(id, 4);
-    // Wydanie, ktore adresu nie dotyczy, zwijamy do jednej linijki — inaczej
-    // tabelka adresu przy nowej trasie rozrastalaby sie o szesc wierszy "poza".
-    if (id !== wydanieAktywne && pomiary.every(([, kod]) => kod === 0)) {
-      const i = pomiary.reduce((a, b, j) => (b[0] < pomiary[a][0] ? j : a), 0);
-      html += '<tr><td colspan="4" class="uwaga">poza ' + progi[progi.length - 1] +
-        " m od wszystkich wariantów" + (pomiary.length
-          ? " (najbliżej " + warianty[i] + ", " + pomiary[i][0].toLocaleString("pl-PL") + " m)"
-          : "") + "</td></tr>";
-      continue;
-    }
+    // Odleglosc do KAZDEGO wariantu, takze ponad 200 m i w wydaniu, ktorego
+    // nie ma na mapie — po to jest indeks wspolny dla wydan.
     pomiary.forEach(([odleglosc, kod], i) => {
       const wariant = warianty[i];
       html += "<tr><td>" + wariant +
@@ -1234,11 +1226,6 @@ function tabelaDlaDzialki(wiersz) {
     const udzialy = wiersz[7][n] || {};
     const km = wiersz[8][n] || {};
     if (wiele) html += wierszWydania(id, 3);
-    if (id !== wydanieAktywne && warianty.every(w => udzialy[w] === undefined)) {
-      html += '<tr><td colspan="3" class="uwaga">ponad ' + indeksDzialek.promien +
-        " m od wszystkich wariantów</td></tr>";
-      continue;
-    }
     for (const wariant of warianty) {
       const { tekst, zajeta } = opisDzialki(udzialy[wariant]);
       html += "<tr><td>" + wariant + '</td><td class="odl">' +

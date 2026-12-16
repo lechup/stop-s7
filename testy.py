@@ -755,7 +755,9 @@ def test_przegladarka_adres_z_innego_wydania():
   Zgloszone jako blad: indeks byl osobny dla kazdego wydania, wiec na stronie
   z wydaniem z 2026 adres przy trasie z 2025 nie znajdowal sie wcale, a
   wyszukiwarka twierdzila, ze lezy dalej niz 500 m od wszystkich wariantow.
-  Tabelka ma pokazac oba wydania, aktywne najpierw."""
+  Tabelka ma pokazac oba wydania, aktywne najpierw, i odleglosc do kazdego
+  wariantu — takze ponad 200 m: przez chwile wydanie spoza mapy zwijalo sie
+  do jednej linijki z najblizszym wariantem i reszta odleglosci znikala."""
   indeks = indeks_json("adresy-index.json")
   if len(indeks["wydania"]) < 2:
     raise Pominiete("jedno wydanie — nie ma czego sprawdzac")
@@ -787,7 +789,8 @@ setTimeout(() => {
   setTimeout(() => {
     const tabela = dok().querySelector("#wyniki .strefy");
     zglos({ tabela: tabela ? tabela.textContent.replace(/\\s+/g, " ") : "BRAK TABELI",
-            wydania: [...dok().querySelectorAll("#wyniki tr.wydanie")].map(w => w.textContent) });
+            wydania: [...dok().querySelectorAll("#wyniki tr.wydanie")].map(w => w.textContent),
+            odleglosci: [...dok().querySelectorAll("#wyniki td.odl")].map(k => k.textContent) });
   }, 800);
 }, 7000);""" % json.dumps(zapytanie), sekundy=30)
   assert "BRAK" not in wynik["tabela"], "nie znalazl {}: {}".format(zapytanie, wynik["tabela"])
@@ -797,6 +800,14 @@ setTimeout(() => {
       "tabelka ma wydania {}".format(wynik["wydania"]))
   assert "(na mapie)" in wynik["wydania"][0], (
       "aktywne wydanie nie idzie pierwsze: {}".format(wynik["wydania"]))
+  wszystkie = sum(len(w["warianty"]) for w in indeks["wydania"])
+  assert len(wynik["odleglosci"]) == wszystkie, (
+      "tabelka ma {} odleglosci, a wariantow jest {}: {}".format(
+          len(wynik["odleglosci"]), wszystkie, wynik["odleglosci"]))
+  oczekiwane = [odl for n_ in [n] + [m for m in range(len(indeks["wydania"])) if m != n]
+                for odl, _kod in wiersz[6][n_]]
+  assert [int(re.sub(r"[^\d]", "", t)) for t in wynik["odleglosci"]] == oczekiwane, (
+      "odleglosci w tabelce {}, w indeksie {}".format(wynik["odleglosci"], oczekiwane))
 
 
 def test_przegladarka_kazda_warstwa_ma_styl_i_opis():
