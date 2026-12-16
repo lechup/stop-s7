@@ -810,6 +810,46 @@ setTimeout(() => {
       "odleglosci w tabelce {}, w indeksie {}".format(wynik["odleglosci"], oczekiwane))
 
 
+def test_przegladarka_ciemny_motyw_dymki_i_podpisy():
+  """W ciemnym motywie dymek jest ciemny, a obszary terenowe nie maja stalych
+  podpisow na mapie.
+
+  Zgloszone jako blad: dymki Leaflet mialy wlasne biale tlo, wiec w ciemnym
+  motywie byly jasne, a przygaszony tekst w nich ledwo czytelny. Stale
+  podpisy osuwisk od 2 ha zaslanialy mape na telefonie — zostal sam dymek
+  po kliknieciu."""
+  wynik = _w_przegladarce("""
+setTimeout(() => {
+  const pole = dok().querySelector('[data-warstwa="osuwiska"]');
+  if (pole && !pole.checked) pole.click();
+}, 3000);
+setTimeout(() => {
+  const W = okno();
+  W.eval("L.popup().setLatLng(mapa.getCenter()).setContent(opisObiektu(" +
+         "{ warstwa: 'osuwiska', opis: 'osuwisko aktywne okresowo', ha: 9.46, " +
+         "gmina: 'Mogilany', km: '6+600' })).openOn(mapa)");
+  setTimeout(() => {
+    const d = dok().querySelector(".leaflet-popup-content-wrapper");
+    const osuwiska = [];
+    W.eval("mapa").eachLayer(l => {
+      if (l.feature && l.feature.properties.warstwa === "osuwiska") osuwiska.push(l);
+    });
+    zglos({
+      tlo: d ? W.getComputedStyle(d).backgroundColor : "BRAK DYMKA",
+      tekst: d ? W.getComputedStyle(d).color : "",
+      osuwisk: osuwiska.length,
+      podpisow: dok().querySelectorAll(".leaflet-tooltip").length,
+    });
+  }, 800);
+}, 9000);""", sekundy=30, start="?theme=dark#{}/12/49.95/19.93".format(_wariant_testowy()))
+  jasnosc = lambda rgb: sum(int(x) for x in re.findall(r"\d+", rgb)[:3]) / 3
+  assert "BRAK" not in wynik["tlo"], "dymek sie nie otworzyl"
+  assert jasnosc(wynik["tlo"]) < 80, "dymek w ciemnym motywie ma jasne tlo: {}".format(wynik["tlo"])
+  assert jasnosc(wynik["tekst"]) > 170, "tekst dymka w ciemnym motywie: {}".format(wynik["tekst"])
+  assert wynik["osuwisk"] > 0, "warstwa osuwisk sie nie wczytala"
+  assert wynik["podpisow"] == 0, "na mapie sa podpisy ({})".format(wynik["podpisow"])
+
+
 def test_przegladarka_kazda_warstwa_ma_styl_i_opis():
   """stylObiektu zwraca styl, opisObiektu tekst — dla KAZDEJ warstwy.
 

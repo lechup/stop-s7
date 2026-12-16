@@ -640,10 +640,9 @@ Dlatego podpis uzupełniamy tym, co da się wyliczyć: **powierzchnią** fragmen
 w promieniu 500 m, **gminą** (z granic administracyjnych w `kontekst.gpkg`)
 i **kilometrażem** najbliższego słupka trasy. Kilometraż jest tu najcenniejszy —
 to nim posługuje się dokumentacja, więc „osuwisko nieaktywne, km 22+900" da się
-wskazać w uwagach do konsultacji. Stały podpis dostają obszary od **2 ha**
-(wcześniej od 5 ha, przy których podpisanych było kilkanaście z kilkuset i mapa
-wyglądała, jakby podpisów nie było wcale); mniejsze pokazują etykietę po
-najechaniu, a kliknięcie daje komplet.
+wskazać w uwagach do konsultacji. Podpis pokazuje dymek po kliknięciu
+w obszar. Wcześniej obszary od 2 ha miały podpis stały, ale przy kilkudziesięciu
+plamach na wariant zasłaniał on mapę, zwłaszcza na telefonie.
 
 Budynki da się zawęzić w **dwóch wymiarach naraz** — po rodzaju z EGiB
 i po liczbie kondygnacji nadziemnych. Dwie zwijane listy pod przełącznikiem
