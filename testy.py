@@ -92,6 +92,11 @@ def wiersze_podsumowania():
     return {w["wariant"]: w for w in csv.DictReader(f)}
 
 
+def klucz_wariantu(nazwa):
+  """Jak wersje.klucz_wariantu: W9 przed W12."""
+  return [int(c) if c.isdigit() else c for c in re.split(r"(\d+)", nazwa)]
+
+
 def dane_json(nazwa):
   sciezka = os.path.join(dane_wydania(), nazwa)
   if not os.path.exists(sciezka):
@@ -105,8 +110,32 @@ def warianty_z_danymi():
                  for p in glob.glob(os.path.join(dane_wydania(),
                                                  "wariant-*-dzialki.geojson")))
   if not nazwy:
+    pomin_bez_dzialek()
     raise Pominiete("brak warstw dzialek — uruchom eksport_web.py")
   return nazwy
+
+
+def pomin_bez_dzialek():
+  """Wydanie odczytane z arkuszy GDDKiA (metoda "korytarz") nie ma dzialek."""
+  wpis = next((w for w in spis_wydan()["wersje"] if w["id"] == wydanie()), {})
+  if wpis.get("metoda") == "korytarz":
+    raise Pominiete("wydanie {} bez warstwy dzialek".format(wydanie()))
+
+
+def wydanie_z_dzialkami():
+  """Najnowsze wydanie z warstwa dzialek — na nim ida testy dzialek w przegladarce."""
+  for wpis in sorted(spis_wydan()["wersje"], key=lambda w: w["id"], reverse=True):
+    if wpis.get("metoda") != "korytarz":
+      return wpis["id"]
+  raise Pominiete("zadne wydanie nie ma dzialek")
+
+
+def na_wydaniu_z_dzialkami(test):
+  """Test w przegladarce sprawdzajacy dzialki. Domyslne wydanie moze ich nie
+  miec (2026.12.11 odczytane z arkuszy), wiec main() otwiera strone na
+  najnowszym wydaniu, ktore je ma."""
+  test.z_dzialkami = True
+  return test
 
 
 def dla_kazdego_wydania(test):
@@ -321,6 +350,7 @@ def test_dzialki_zabudowane_zgodne_z_raportem():
 @dla_kazdego_wydania
 def test_strefy_dzialek_w_miarach():
   """Panel miar bierze strefy dzialek z raportu — musza sie zgadzac i sumowac."""
+  pomin_bez_dzialek()
   miary = dane_json("miary.json")
   raport = wiersze_podsumowania()
   assert miary.get("dzialki_w_strefach"), "miary.json bez stref dzialek"
@@ -389,17 +419,20 @@ def test_warianty_wydania_spojne():
   Strona buduje przyciski ze spisu, a kolumny tabelki adresu bierze z indeksu
   po pozycji — rozjazd znaczylby wynik jednego wariantu podpisany innym."""
   wpis = next(w for w in spis_wydan()["wersje"] if w["id"] == wydanie())
-  pliki = sorted(os.path.basename(p)[len("wariant-"):-len(".geojson")]
-                 for p in glob.glob(os.path.join(dane_wydania(), "wariant-?.geojson")))
+  # Nazwy wariantow bywaja dluzsze niz jedna litera (W9, W12, W14).
+  pliki = sorted((os.path.basename(p)[len("wariant-"):-len(".geojson")]
+                  for p in glob.glob(os.path.join(dane_wydania(), "wariant-*.geojson"))
+                  if not p.endswith("-dzialki.geojson")), key=klucz_wariantu)
   assert wpis["warianty"] == pliki, "spis {}, pliki {}".format(wpis["warianty"], pliki)
   assert dane_json("adresy-index.json")["warianty"] == pliki, "indeks adresow"
   assert dane_json("dzialki-index.json")["warianty"] == pliki, "indeks dzialek"
-  assert sorted(dane_json("miary.json")["warianty"]) == pliki, "miary"
+  assert sorted(dane_json("miary.json")["warianty"], key=klucz_wariantu) == pliki, "miary"
 
 
 @dla_kazdego_wydania
 def test_indeks_dzialek_ma_spojne_wpisy():
   """Wiersz indeksu: teryt, obreb, nr, gmina, powierzchnia, lon, lat, wartosci, km."""
+  pomin_bez_dzialek()
   indeks = dane_json("dzialki-index.json")
   assert indeks["dzialki"], "pusty indeks dzialek"
   warianty = set(indeks["warianty"])
@@ -466,7 +499,10 @@ def _w_przegladarce(skrypt_testu, sekundy=30, start=None):
   i da sie ja wysterowac — inaczej przegladarka zablokuje dostep."""
   if not os.path.isdir(DANE):
     raise Pominiete("brak docs/dane — uruchom eksport_web.py")
-  start = start or "#{}/12/49.95/19.93".format(_wariant_testowy())
+  if not start:
+    # Wydanie inne niz domyslne idzie do linku, jak na stronie.
+    przedrostek = "" if wydanie() == spis_wydan()["domyslna"] else wydanie() + "/"
+    start = "#{}{}/12/49.95/19.93".format(przedrostek, _wariant_testowy())
   # CHROME wskazuje przegladarke spoza PATH, np. Chromium z Playwright:
   # CHROME=~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome
   chrome = os.environ.get("CHROME") or next(
@@ -529,6 +565,7 @@ setTimeout(() => {
           wynik["przed"], wynik["po"]))
 
 
+@na_wydaniu_z_dzialkami
 def test_przegladarka_filtr_dzialek():
   """Filtr udzialu zajecia musi dawac liczby zgodne z raportem."""
   raport = wiersze_podsumowania()
@@ -559,6 +596,7 @@ setTimeout(() => {
       "dolozenie filtra zabudowy nic nie zmienilo")
 
 
+@na_wydaniu_z_dzialkami
 def test_przegladarka_strefy_dzialek():
   """Odklikanie strefy musi zmieniac liczbe dzialek na mapie.
 
@@ -617,6 +655,7 @@ setTimeout(() => zglos({
   assert "30-50 m" in wynik["daleka"], "opis dalekiej dzialki nie podaje strefy"
 
 
+@na_wydaniu_z_dzialkami
 def test_przegladarka_wyszukiwarka_dzialek():
   """Wyszukiwarka musi znajdowac dzialke niezaleznie od kolejnosci czlonow.
 
@@ -711,6 +750,11 @@ setTimeout(() => zglos({
       wynik["wierszy"])
   assert liczba(wynik["adresy"]) == int(raport[_wariant_testowy()]["≤200 m"]), (
       "adresy: mapa {}, raport {}".format(wynik["adresy"], raport[_wariant_testowy()]["≤200 m"]))
+  if not raport[_wariant_testowy()].get("działki ≤200 m"):
+    # Wydanie bez dzialek: kreska, a nie zero — zero znaczyloby "nie tyka zadnej".
+    assert wynik["dzialki"].strip() == "—", (
+        "wydanie bez dzialek, a mapa pokazuje {}".format(wynik["dzialki"]))
+    return
   assert liczba(wynik["dzialki"]) == int(raport[_wariant_testowy()]["działki ≤200 m"]), (
       "dzialki: mapa {}, raport {}".format(
           wynik["dzialki"], raport[_wariant_testowy()]["działki ≤200 m"]))
@@ -761,12 +805,19 @@ def main():
     etykieta = nazwa[len("test_"):].replace("_", " ")
     if getattr(funkcja, "dla_wydan", False):
       przebiegi = wydania or [None]
+    elif getattr(funkcja, "z_dzialkami", False) and wydania:
+      _wydanie = domyslne
+      try:
+        przebiegi = [wydanie_z_dzialkami()]
+      except Pominiete:
+        przebiegi = [domyslne]
     else:
       przebiegi = [domyslne]
     for biezace in przebiegi:
       _wydanie = biezace
       opis = etykieta + (" [{}]".format(biezace)
-                         if biezace and getattr(funkcja, "dla_wydan", False) else "")
+                         if biezace and (getattr(funkcja, "dla_wydan", False)
+                                         or biezace != domyslne) else "")
       razem += 1
       try:
         funkcja()

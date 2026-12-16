@@ -73,6 +73,83 @@ Dane sprzed podziału na wydania (archiwa release'ów do
 rozpakowaniu do `stes-2025.11.03`; ręcznie robi to
 `.venv/bin/python wersje.py --przenies`.
 
+#### Wydanie 2026.12.11 — odczyt z arkuszy GDDKiA
+
+11 grudnia 2026 GDDKiA przedstawiła trzy nowe warianty: **W9, W12 i W14**.
+Tym razem nie ma serwisu z warstwami, jak przy wydaniu 2025.11.03. Są tylko
+arkusze PDF „Warianty wyjściowe na mapie uwarunkowań społecznych” w skali
+1:10 000 oraz profile podłużne:
+<https://s7-krakow-myslenice-stes.gddkia.gov.pl/aktualizacja-do-11-12-2026/>.
+Każdy arkusz to jeden obraz rastrowy 150 dpi (1 piksel = 1,693 m) bez
+georeferencji. [odczytaj_arkusze.py](odczytaj_arkusze.py) robi z niego plik
+wariantu:
+
+1. **Nakłada arkusz na układ PL-1992.** Obrót, skalę i przesunięcie dobiera
+   tak, żeby granice gmin z PRG (`kontekst.gpkg`) pokryły się z granicami
+   narysowanymi na arkuszu. Najpierw zgrubnie, korelacją po kątach (około 5 min
+   na wariant), potem dokładnie. Wynik sprawdza niezależnie na projektowanej
+   S52, która też jest na arkuszu.
+2. **Odczytuje z kolorów pas i tunele.** Odcinki naziemne GDDKiA rysuje
+   półprzezroczystym pasem szerokości **80 m (40 m od osi)**, a estakady
+   węższym pasem w tym samym kolorze. Tunele są osią przerywaną, którą skrypt
+   składa z kresek. Przerwa między końcem pasu a pierwszą kreską tunelu
+   należy do tunelu.
+3. **Zapisuje plik wariantu** `warianty/stes-2026.12.11/wariant-W*.gpkg`
+   z warstwami `korytarz` (pas), `os`, `os_tunel` i `kilometraz_100m`.
+   Słupki kilometrażu rozkłada wzdłuż osi proporcjonalnie do długości
+   z profilu GDDKiA. Jakość odczytu trafia do `odczyt-arkuszy.json`
+   w tym samym katalogu.
+
+```bash
+.venv/bin/python odczytaj_arkusze.py             # W9, W12, W14 z _pobrane/gddkia-2026.12.15/
+.venv/bin/python odczytaj_arkusze.py --wariant W12
+./uruchom.sh --stes 2026.12.11
+```
+
+Kontrola odczytu:
+
+| wariant | oś | wg profilu GDDKiA | tunele | wg GDDKiA | granice gmin ≤2 px (3,4 m) |
+|---|---|---|---|---|---|
+| W9 | 23,79 km | 23,91 km | 7,71 + 2,22 km | 7,7 + 2,3 km | 96,1% |
+| W12 | 22,92 km | 23,00 km | 7,75 + 9,74 km | 7,7 + 9,8 km | 94,1% |
+| W14 | 23,01 km | 23,13 km | 5 tuneli, 13,77 km | 5 tuneli, 14,3 km | 95,2% |
+
+Położenie zgadza się z opisem GDDKiA także tam, gdzie dopasowanie go nie
+wymuszało. Pierwszy tunel W12 przechodzi pod gminą Mogilany od Libertowa po
+Chorowice, a drugi pod Jawornikiem. Pas W9 trafia na węzeł w Polance, a pas
+W14 na węzeł w Jaworniku. Dokładność nałożenia to **około 5 m**.
+
+Drugi sprawdzian to budynki mieszkalne. GDDKiA podaje przy każdym wariancie,
+ile ich jest do 40 m od osi. Ta sama miara policzona na odczytanej osi
+(odcinki na powierzchni, bez tuneli) i budynkach EGiB z 16.12.2026 daje:
+
+| wariant | do 40 m od osi | wg GDDKiA | w pasie |
+|---|---|---|---|
+| W9 | 60 | 60 | 55 |
+| W12 | 11 | 11 | 9 |
+| W14 | 46 | 47 | 43 |
+
+**Liczby tego wydania nie są porównywalne z wydaniem 2025.11.03.** Tam
+korytarz to ślad złożony z linii jezdni i skarp, średnio 46–49 m szerokości.
+Tu jest to pas 80 m narysowany przez GDDKiA, ten sam, od którego GDDKiA liczy
+budynki „do 40 m od osi”. Do tego:
+
+- **nie ma łącznic.** Węzły są na arkuszu tylko kółkiem, więc kategoria
+  „w łącznicach” jest pusta,
+- **nie ma działek.** Arkusze nie niosą ewidencji, więc kolumny działek
+  i zajętej powierzchni są puste, a nie zerowe,
+- **osuwiska z `kontekst.gpkg` sięgają tylko do szerokości 49,958°.** Odcinek
+  Kliny–Sidzina nowych wariantów nie jest nimi pokryty.
+
+Strona pokazuje przy tym wydaniu notę o metodzie (`"metoda": "korytarz"`
+w `wersje.json`).
+
+Serwer GDDKiA nie wysyła certyfikatu pośredniego, więc `curl` odrzuca
+połączenie. Brakujący certyfikat (Certum OV TLS G2 R39 CA) jest pod adresem
+z rozszerzenia AIA certyfikatu serwera. Po sprawdzeniu `openssl verify`
+dokłada się go do zaufanych przez `curl --cacert`, a nie wyłącza
+weryfikacji przez `-k`.
+
 ### Testy
 
 ```bash
@@ -738,7 +815,7 @@ Parametry adresu, które obsługuje strona:
 |---|---|---|
 | `?theme=` | `auto` (domyślnie), `light`, `dark` | motyw; podany jawnie wygrywa z wyborem zapamiętanym w `localStorage`, bo osadzenie ma iść za motywem strony gospodarza, a nie za tym, co ktoś kiedyś wybrał u nas |
 | `?embed=1` | — | widok kompaktowy: bez panelu bocznego, z paskiem wyboru wariantu i linkiem do pełnej wersji |
-| `?wariant=` | litera wariantu | wariant startowy bez przypinania wycinka mapy (mapa sama dopasowuje widok do korytarza) |
+| `?wariant=` | nazwa wariantu (`A`…`F`, `W9`, `W12`, `W14`) | wariant startowy bez przypinania wycinka mapy (mapa sama dopasowuje widok do korytarza) |
 | `?stes=` | `2025.11.03` | przypina wydanie STEŚ; bez tego osadzenie idzie za najnowszym, także takim, które ukaże się po wklejeniu kodu. Jak `?wariant=` działa tylko bez hasha ze stanem — hash bez wydania znaczy „najnowsze”, więc generator przy zapamiętanym wycinku dopisuje wydanie także tam |
 | `#2025.11.03/A/…` | wydanie/wariant/… | starsze wydanie w linku; najnowszego strona nie dopisuje |
 | `#A/14/49.95/19.93` | wariant/zoom/szerokość/długość | konkretny wycinek; ten sam zapis pojawia się w pasku adresu przy przesuwaniu mapy |
@@ -810,9 +887,19 @@ korytarz, a odległości liczą się także od łącznic, więc w pasie 200 m od
 241 adresów PRG i tylko 13 pobranych budynków, w D 236 adresów i 29
 budynków. Liczby budynków w strefach przy węzłach z wydania
 `v2026.09-stes-2025.11.03` są przez to zaniżone.
-Odpytujemy prostokątem opisanym na tym obszarze, bo filtr WFS ma być krótki
-i prosty, a do właściwego kształtu przycinamy już lokalnie. Wynik to
-`budynki/budynki.gpkg` — 8 971 budynków, 2,9 MB.
+Filtr WFS ma być krótki i prosty, więc odpytujemy prostokątami, a do
+właściwego kształtu przycinamy już lokalnie. Prostokąt opisany na obszarze
+skrypt dzieli na **kafle**, aż każdy ma mniej niż 1000 obiektów i mieści się
+w jednym żądaniu. Kafle, które nie dotykają korytarza, pomija. Wynik to
+`budynki/budynki.gpkg`: 11 617 budynków, 3,8 MB, stan z 16.12.2026.
+
+Prostokąt jest też zabezpieczony. W grudniu 2026 jedna linia w łącznicach
+wariantu D, zapisana we współrzędnych innego układu, rozciągnęła go na pół
+Polski. Serwer zgłosił 7,5 mln budynków i po 1,1 mln zerwał połączenie.
+`geometria.lacznice` odrzuca teraz kreski dalsze niż 5 km od osi trasy, a
+skrypt przerywa pracę, gdy prostokąt jest ponad 20 razy większy od korytarza.
+Ta linia zawyżała też „łącznice [ha]” wariantu D: było 23,7 ha zamiast
+22,2 ha.
 
 Dwie rzeczy, o które przy tej usłudze łatwo się potknąć:
 
@@ -821,8 +908,18 @@ Dwie rzeczy, o które przy tej usłudze łatwo się potknąć:
   kończy się błędem ani pustką — serwer zwraca komplet budynków, tylko z innego
   miejsca w Polsce. Skrypt po pobraniu sprawdza, czy geometria wpada w korytarz.
 - **Limit 1000 obiektów na żądanie** jest twardy: przy `count=5000` serwer i tak
-  zwraca 1000. Kolejne strony bierze się przez `startindex` — bez tego pobiera
-  się w kółko tę samą stronę.
+  zwraca 1000. Kolejne strony daje `startindex`, ale **stronicowanie gubi
+  obiekty**. Usługa zbiorcza składa odpowiedź z serwisów powiatowych i nie
+  trzyma stałej kolejności między żądaniami, więc strony częściowo się
+  powtarzają, a części obiektów nie ma na żadnej. W grudniu 2026 na 60 216
+  pobranych obiektów 2 577 było powtórzeniami, a w samych Myślenicach brakowało
+  366 budynków, które są w ewidencji. Migawka z września była pobrana
+  stronami i ma ten sam ubytek. Stąd kafle: każdy idzie jednym żądaniem,
+  a liczbę zwróconych obiektów skrypt porównuje z zapowiedzianą
+  (`resulttype=hits`).
+- **Usługa potrafi zrywać połączenia seriami.** Skrypt ponawia żądanie do
+  6 razy, z coraz dłuższą przerwą. Pobrane kafle zostają w `budynki/strony/`,
+  więc przerwane pobieranie wznawia się bez `--od-nowa`.
 
 Jedna gmina (TERYT `120907`) zwraca każdy budynek ok. 120 razy: 13 673 wiersze
 na 114 rzeczywistych budynków. To usterka jej powiatowej usługi, którą usługa
@@ -883,6 +980,15 @@ i ulicy stoi wprost przy punkcie adresowym, a w GML jest podlinkowana przez
 czyta więc plik dwa razy — najpierw buduje słowniki, potem rozwiązuje odnośniki
 przy punktach — i zapisuje wynik jako SHP o strukturze zgodnej z dotychczasową,
 żeby reszta kodu nie wymagała zmian.
+
+**Kolejność osi zależy od zapisu układu.** Do września 2026 punkty miały
+`srsName="EPSG:2180"` i współrzędne szły „wschód północ”. Paczka
+z 15.12.2026 ma `srsName="urn:ogc:def:crs:EPSG::2180"`, a w zapisie `urn`
+obowiązuje kolejność z definicji układu, czyli „północ wschód”. Zamiana nie
+kończy się błędem: punkty lądują w innym miejscu Polski i żaden adres nie
+trafia w korytarz. Skrypt czyta więc kolejność z `srsName`, a przed
+nadpisaniem pliku sprawdza, czy środek zasięgu nowych punktów nie odjechał od
+poprzedniego o więcej niż 20 km.
 
 Jednej rzeczy w GML nie ma w ogóle: **nazwy gminy**, jest tylko kod TERYT.
 Nazwy brane są z poprzedniej wersji pliku (kody w GML mają 7 cyfr, w SHP 6 —
@@ -1001,6 +1107,7 @@ i rocznik danych, bo PRG aktualizowany jest na bieżąco.
 - [pobierz_dane.py](pobierz_dane.py) — pobieranie danych wejściowych
 - [pobierz_budynki.py](pobierz_budynki.py) — pobieranie obrysów budynków z EGiB
 - [pobierz_prg.py](pobierz_prg.py) — odświeżanie punktów adresowych PRG
+- [odczytaj_arkusze.py](odczytaj_arkusze.py) — warianty wydania 2026.12.11 z arkuszy PDF GDDKiA 1:10 000
 - [eksport_web.py](eksport_web.py) — dane dla mapy online
 - [testy.py](testy.py) — testy strony, danych i ich zgodności z raportem
 - [docs/](docs/) — strona na GitHub Pages: mapa (`index.html`), metoda

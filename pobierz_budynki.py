@@ -13,8 +13,10 @@ wynikaly ze zmiany trasy, a nie ze zmiany ewidencji.
 Lacznice sa w zasiegu, bo odleglosci licza sie takze od nich. Pierwsze
 pobranie (wrzesien 2026) bralo sam korytarz i w pasie 200 m od lacznic,
 a poza nim, brakowalo budynkow: w wariancie A 241 adresow PRG i 13 budynkow.
-Odpytujemy prostokatem opisanym na tym obszarze (filtr WFS ma byc krotki
-i prosty), a do wlasciwego ksztaltu przycinamy juz lokalnie.
+Odpytujemy prostokatami (filtr WFS ma byc krotki i prosty): prostokat
+opisany na tym obszarze dzielimy na kafle, z ktorych kazdy miesci sie w jednym
+zadaniu (patrz pobierz_kafle — stronicowanie tej uslugi gubi obiekty), a do
+wlasciwego ksztaltu przycinamy juz lokalnie.
 
 UWAGA na kolejnosc osi: przy srsName "urn:ogc:def:crs:EPSG::2180" wspolrzedne
 ida jako "northing easting" — odwrotnie niz podaje GeoPandas. Zamiana miejscami
@@ -50,7 +52,7 @@ CRS_URN = "urn:ogc:def:crs:EPSG::2180"
 # Serwer zwraca maksymalnie 1000 obiektow na zadanie niezaleznie od "count".
 NA_STRONE = 1000
 PRZERWA = 1.0          # [s] miedzy zadaniami — nie dobijamy sie do uslugi
-PROBY = 4
+PROBY = 6
 LIMIT_CZASU = 300      # [s]; pierwsze zadanie potrafi isc ponad 100 s
 
 KATALOG = "budynki"
@@ -113,7 +115,8 @@ def pobierz(url, opis):
       if proba == PROBY:
         raise SystemExit("\n{}: nie udalo sie po {} probach ({})".format(
             opis, PROBY, blad))
-      czekaj = 5 * proba
+      # Usluga potrafi zrywac polaczenia seriami — krotkie ponowienia nie wystarczaja.
+      czekaj = 15 * proba
       print("\n  {} — {}; ponawiam za {} s (proba {}/{})".format(
           opis, str(blad)[:60], czekaj, proba + 1, PROBY))
       time.sleep(czekaj)
@@ -125,15 +128,17 @@ def ile_obiektow(filtr):
   return int(dopasowanie.group(1)) if dopasowanie else None
 
 
-def pobierz_strony(filtr, razem, od_nowa=False):
-  """Pobiera kolejne strony wynikow. Gotowe strony pomija, wiec da sie wznowic."""
+def pobierz_strony(filtr, razem, od_nowa=False, przedrostek="strona"):
+  """Pobiera kolejne strony wynikow. Gotowe strony pomija, wiec da sie wznowic.
+
+  Tylko awaryjnie — patrz pobierz_kafle, dlaczego stronicowanie gubi obiekty."""
   os.makedirs(KATALOG_STRON, exist_ok=True)
   pliki = []
   indeks = 0
   numer = 0
   while True:
     numer += 1
-    plik = os.path.join(KATALOG_STRON, "strona-{:06d}.gml".format(indeks))
+    plik = os.path.join(KATALOG_STRON, "{}-{:06d}.gml".format(przedrostek, indeks))
     pliki.append(plik)
 
     if os.path.exists(plik) and os.path.getsize(plik) > 0 and not od_nowa:
@@ -160,6 +165,66 @@ def pobierz_strony(filtr, razem, od_nowa=False):
     if razem and indeks >= razem:
       break
   return pliki
+
+
+def pobierz_kafle(granice, obszar, od_nowa=False, glebokosc=0, licznik=None):
+  """Pobiera prostokat kaflami, z ktorych kazdy miesci sie w jednym zadaniu.
+
+  Stronicowanie (startindex) tej uslugi gubi obiekty: usluga zbiorcza sklada
+  odpowiedz z serwisow powiatowych i nie trzyma stalej kolejnosci miedzy
+  zadaniami, wiec kolejne strony czesciowo sie powtarzaja, a czesci obiektow
+  nie ma na zadnej. W grudniu 2026 na 60 216 pobranych obiektow 2 577 bylo
+  powtorzeniami, a w samych Myslenicach brakowalo 366 budynkow, ktore
+  w ewidencji sa. Dzielimy wiec prostokat na cwiartki tak dlugo, az kafel ma
+  mniej niz NA_STRONE obiektow, i kazdy pobieramy jednym zadaniem. Kafle,
+  ktore nie dotykaja korytarza, pomijamy w ogole."""
+  if licznik is None:
+    licznik = {"kafli": 0, "obiektow": 0}
+  if not shapely.intersects(shapely.box(*granice), obszar):
+    return []
+  minx, miny, maxx, maxy = granice
+  plik = os.path.join(KATALOG_STRON, "kafel-{:.0f}-{:.0f}-{:.0f}-{:.0f}.gml".format(
+      minx, miny, maxx, maxy))
+  if os.path.exists(plik) and os.path.getsize(plik) > 0 and not od_nowa:
+    return [plik]
+
+  filtr = filtr_prostokata(granice)
+  razem = ile_obiektow(filtr)
+  time.sleep(PRZERWA)
+  if razem is None or razem >= NA_STRONE:
+    if glebokosc >= 14 or razem is None:
+      # Nie da sie (albo nie wiadomo, czy trzeba) dzielic dalej — zostaje
+      # stronicowanie, z jego wada, ale tylko dla tego kafla.
+      print("  kafel {:.0f} {:.0f}: {} obiektow, stronicuje".format(minx, miny, razem))
+      return pobierz_strony(filtr, razem, od_nowa=od_nowa,
+                            przedrostek=os.path.basename(plik)[:-4])
+    sx, sy = (minx + maxx) / 2, (miny + maxy) / 2
+    pliki = []
+    for cwiartka in ((minx, miny, sx, sy), (sx, miny, maxx, sy),
+                     (minx, sy, sx, maxy), (sx, sy, maxx, maxy)):
+      pliki += pobierz_kafle(cwiartka, obszar, od_nowa, glebokosc + 1, licznik)
+    return pliki
+  if not razem:
+    return []
+
+  os.makedirs(KATALOG_STRON, exist_ok=True)
+  start = time.time()
+  tresc = pobierz(adres(filtr, count=str(NA_STRONE)),
+                  "kafel {:.0f} {:.0f}".format(minx, miny))
+  dopasowanie = re.search(rb'numberReturned="(\d+)"', tresc)
+  zwrocone = int(dopasowanie.group(1)) if dopasowanie else 0
+  if zwrocone != razem:
+    raise SystemExit("kafel {}: serwer zapowiedzial {} obiektow, a zwrocil {}".format(
+        [round(v) for v in granice], razem, zwrocone))
+  with open(plik, "wb") as f:
+    f.write(tresc)
+  licznik["kafli"] += 1
+  licznik["obiektow"] += zwrocone
+  print("  kafel {:>3}: {:>4} obiektow, {:.1f} MB, {:.1f}s (razem {})".format(
+      licznik["kafli"], zwrocone, len(tresc) / 1048576, time.time() - start,
+      licznik["obiektow"]))
+  time.sleep(PRZERWA)
+  return [plik]
 
 
 def zloz(pliki, obszar):
@@ -234,11 +299,20 @@ if __name__ == "__main__":
       shapely.area(obszar) / 1e6,
       (granice[2] - granice[0]) * (granice[3] - granice[1]) / 1e6))
 
-  filtr = filtr_prostokata(granice)
-  razem = ile_obiektow(filtr)
+  # Prostokat opisany na korytarzu bywa kilka razy wiekszy od niego (trasa
+  # idzie skosem), ale nie sto razy. W grudniu 2026 jedna obca linia
+  # w lacznicach wariantu D (wspolrzedne z innego ukladu) rozciagnela go na pol
+  # Polski: serwer zglosil 7,5 mln budynkow i po 1,1 mln zerwal polaczenie.
+  stosunek = (granice[2] - granice[0]) * (granice[3] - granice[1]) / shapely.area(obszar)
+  if stosunek > 20:
+    raise SystemExit(
+        "Prostokat odpytania jest {:.0f} razy wiekszy od korytarza — pewnie "
+        "geometria spoza trasy w ktoryms sladzie. Granice: {}".format(
+            stosunek, [round(v) for v in granice]))
+  razem = ile_obiektow(filtr_prostokata(granice))
   print("  obiektow w prostokacie: {}\n".format(razem if razem else "nieznana liczba"))
 
-  pliki = pobierz_strony(filtr, razem, od_nowa=args.od_nowa)
+  pliki = pobierz_kafle(granice, obszar, od_nowa=args.od_nowa)
   budynki = zloz(pliki, obszar)
   sprawdz_polozenie(budynki, obszar)
 
@@ -249,7 +323,9 @@ if __name__ == "__main__":
 
   if not args.zostaw_strony:
     for plik in pliki:
-      if os.path.exists(plik):
-        os.remove(plik)
+      # .gfs to opis schematu, ktory GDAL zapisuje obok czytanego GML.
+      for sciezka in (plik, os.path.splitext(plik)[0] + ".gfs"):
+        if os.path.exists(sciezka):
+          os.remove(sciezka)
     if os.path.isdir(KATALOG_STRON) and not os.listdir(KATALOG_STRON):
       os.rmdir(KATALOG_STRON)

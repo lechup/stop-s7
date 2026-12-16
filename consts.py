@@ -17,6 +17,15 @@ DEBUG_CHOICE = "debug"
 # pod projektowana estakada jest zajety tak samo jak pod nasypem.
 WARSTWY_SLADU = ["jezdnia", "skarpy", "estakady"]
 
+# Wydania bez linii jezdni i skarp: GDDKiA pokazala warianty z 11.12.2026
+# tylko na arkuszach 1:10 000, na ktorych odcinki naziemne sa pasem 80 m
+# (40 m od osi w kazda strone — ta sama granica, od ktorej GDDKiA liczy
+# budynki "do 40 m" jako zajete). Taki pas, odczytany z arkusza przez
+# odczytaj_arkusze.py, trafia do warstwy o tej nazwie i zastepuje slad
+# skladany z linii. To szersze niz slad z jezdni i skarp, wiec liczby
+# z tych wydan nie sa wprost porownywalne z wydaniem 2025.11.03.
+WARSTWA_KORYTARZA = "korytarz"
+
 # Osie wszystkich drog objetych wariantem (S7 + droga towarzyszaca BDI).
 OSIE = ["os", "os_bdi"]
 

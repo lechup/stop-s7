@@ -138,8 +138,18 @@ def punkty(sciezka_gml, miejscowosci, ulice, nazwy_gmin):
     if punkt is None or not punkt.text:
       element.clear()
       continue
-    # srsName="EPSG:2180" (nie urn), wiec kolejnosc to easting northing.
-    wschod, polnoc = (float(v) for v in punkt.text.split()[:2])
+    # Kolejnosc osi zalezy od zapisu ukladu. Do wrzesnia 2026 GUGiK pisal
+    # srsName="EPSG:2180" i wspolrzedne szly easting northing. Paczka
+    # z 15.12.2026 ma srsName="urn:ogc:def:crs:EPSG::2180", a w zapisie urn
+    # obowiazuje kolejnosc z definicji ukladu: northing easting. Zamiana nie
+    # konczy sie bledem — punkty laduja w innym miejscu Polski i zaden adres
+    # nie trafia w korytarz (wszystkie wyniki wychodza zerowe).
+    a, b = (float(v) for v in punkt.text.split()[:2])
+    uklad = element.find(PRGAD + "georeferencja/" + GML + "Point").get("srsName", "")
+    if uklad.startswith(("urn:", "http")):
+      polnoc, wschod = a, b
+    else:
+      wschod, polnoc = a, b
 
     nazwa_msc, teryt7, simc = miejscowosci.get(odnosnik(element, "miejscowosc"),
                                                (None, None, None))
@@ -169,6 +179,25 @@ def punkty(sciezka_gml, miejscowosci, ulice, nazwy_gmin):
   return gpd.GeoDataFrame(
       tabela, geometry=gpd.points_from_xy(iksy, igreki),
       crs=consts.CRS_METRYCZNY)
+
+
+def sprawdz_zasieg(adresy):
+  """Wojewodztwo nie przesuwa sie miedzy wydaniami PRG: srodek zasiegu nowych
+  punktow musi lezec blisko srodka poprzedniego pliku. Lapie zamieniona
+  kolejnosc osi, zanim nadpiszemy dobry plik."""
+  kandydaci = sorted(glob.glob(
+      os.path.join(KATALOG, "**", "*PunktyAdresowe*.shp"), recursive=True))
+  if not kandydaci:
+    return
+  stare = pyogrio.read_info(kandydaci[0], force_total_bounds=True)["total_bounds"]
+  nowe = adresy.total_bounds
+  odl = ((stare[0] + stare[2] - nowe[0] - nowe[2]) ** 2 +
+         (stare[1] + stare[3] - nowe[1] - nowe[3]) ** 2) ** 0.5 / 2
+  print("  srodek zasiegu przesunal sie o {:.1f} km".format(odl / 1000))
+  if odl > 20000:
+    raise SystemExit("Punkty wyladowaly {:.0f} km od poprzedniego pliku — "
+                     "pewnie zamieniona kolejnosc osi. Nie nadpisuje {}.".format(
+                         odl / 1000, kandydaci[0]))
 
 
 def nazwy_gmin_z_poprzedniego():
@@ -217,6 +246,7 @@ if __name__ == "__main__":
   print("\nPunkty adresowe (drugi przebieg):")
   adresy = punkty(sciezka_gml, miejscowosci, ulice, nazwy_gmin)
   print("  wczytano {} punktow".format(len(adresy)))
+  sprawdz_zasieg(adresy)
 
   katalog_celu = os.path.join(KATALOG, args.katalog)
   os.makedirs(katalog_celu, exist_ok=True)

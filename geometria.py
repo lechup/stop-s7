@@ -85,6 +85,13 @@ def slad_drogi(wariant, postep=None):
   dochodza wprost, bo sa juz poligonami. Bez nich slad mialby dziury tam,
   gdzie droga idzie po estakadzie i nie ma nasypu."""
   nazwy = nazwy_warstw(wariant)
+  if consts.WARSTWA_KORYTARZA in nazwy:
+    # Wydanie z gotowym pasem (consts.WARSTWA_KORYTARZA) — nie ma czego
+    # domykac, pas jest juz wielobokiem.
+    pas = wczytaj(wariant, consts.WARSTWA_KORYTARZA, nazwy)
+    if not len(pas):
+      return None
+    return shapely.union_all(shapely.make_valid(pas.values))
   linie = [wczytaj(wariant, r, nazwy) for r in consts.WARSTWY_SLADU
            if r != "estakady"]
   linie = [k for k in linie if len(k)]
@@ -155,6 +162,18 @@ def lacznice(wariant, nazwy=None):
   linie = wczytaj(wariant, consts.WARSTWA_LACZNIC, nazwy)
   if linie is None or not len(linie):
     return None
+  # Wariant D z 2025.11.03 ma w tej warstwie linie o wspolrzednych ok.
+  # (7 760 000, 6 062 000), poza Polska w ukladzie 1992 — pozostalosc rysunku
+  # CAD w innym ukladzie. Liczb nie psula, ale rozciagala prostokat zapytania
+  # pobierz_budynki.py na pol kraju (7,5 mln budynkow zamiast kilkudziesieciu
+  # tysiecy). Kreska dalej niz 5 km od osi trasy nie jest lacznica wariantu.
+  drogi = [wczytaj(wariant, rola, nazwy) for rola in consts.OSIE + consts.OSIE_TUNELI]
+  drogi = [d for d in drogi if len(d)]
+  if drogi:
+    zasieg = shapely.buffer(shapely.union_all(pd.concat(drogi).values), 5000)
+    linie = linie[shapely.intersects(linie.values, zasieg)]
+    if not len(linie):
+      return None
   return shapely.buffer(shapely.union_all(linie.values),
                         consts.SZEROKOSC_LACZNICY)
 

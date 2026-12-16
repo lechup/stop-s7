@@ -592,8 +592,11 @@ def miary_terenu(wariant, warstwy):
 
   # Strefy dzialek w tej samej siatce, co adresy i budynki. Kolumna "działki"
   # powstaje tu jako suma kategorii przylegajacych do drogi — i zgadza sie
-  # z liczba dzialek przecietych przez zasieg wyzej.
-  _dopisz_strefy(wynik, "działki", strefy_dzialek(wariant, warstwy))
+  # z liczba dzialek przecietych przez zasieg wyzej. Wydanie bez warstwy
+  # dzialek (odczytane z arkuszy GDDKiA) zostawia te kolumny puste, nie zero:
+  # zero znaczyloby, ze droga nie tyka zadnej dzialki.
+  if wczytaj_dzialki(wariant) is not None:
+    _dopisz_strefy(wynik, "działki", strefy_dzialek(wariant, warstwy))
 
   # Tereny wrazliwe liczymy od calej drogi, razem z lacznicami: lacznica nad
   # osuwiskiem to ten sam problem inzynieryjny, co jezdnia nad osuwiskiem.
@@ -686,12 +689,21 @@ def zapisz_liste_rozbiorek():
   w pamieci — dzieki temu jest kompletna takze wtedy, gdy przeliczany byl
   tylko jeden wariant."""
   stan = stan_danych()
+  z_arkuszy = wydanie_z_arkuszy()
   L = ["# Adresy w śladzie planowanej drogi S7", "", naglowek_wydania(), ""]
   L.append("> **To wyliczenie, nie oficjalna lista wywłaszczeń.** Zestawienie powstało")
-  L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi")
-  L.append("> z linii krawędzi jezdni i skarp — obrys zajęcia terenu nie został")
-  L.append("> opublikowany, więc ślad jest odtworzony, a nie przepisany. To nie jest")
-  L.append("> decyzja administracyjna ani zapowiedź rozbiórki konkretnego budynku.")
+  if z_arkuszy:
+    L.append("> z materiałów konsultacji społecznych: ślad to pas 80 m (40 m od osi")
+    L.append("> w każdą stronę) narysowany przez GDDKiA na arkuszach 1:10 000,")
+    L.append("> odczytany z rysunku i nałożony na mapę z dokładnością około 5 m. To nie")
+    L.append("> jest obrys zajęcia terenu, tylko pas, od którego GDDKiA liczy budynki")
+    L.append("> „do 40 m od osi”. To nie jest decyzja administracyjna ani zapowiedź")
+    L.append("> rozbiórki konkretnego budynku.")
+  else:
+    L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi")
+    L.append("> z linii krawędzi jezdni i skarp — obrys zajęcia terenu nie został")
+    L.append("> opublikowany, więc ślad jest odtworzony, a nie przepisany. To nie jest")
+    L.append("> decyzja administracyjna ani zapowiedź rozbiórki konkretnego budynku.")
   L.append(">")
   L.append("> Ograniczenia, o których trzeba wiedzieć:")
   L.append(">")
@@ -699,8 +711,11 @@ def zapisz_liste_rozbiorek():
   L.append(">   kilka metrów od punktu, więc pojedyncze trafienia mogą być mylne,")
   L.append("> - kategoria „nad tunelem” zakłada budowę metodą odkrywkową, czego materiały")
   L.append(">   nie rozstrzygają; nad tunelem drążonym budynki zostają,")
-  L.append("> - kategoria „w łącznicach” opiera się na przyjętej szerokości łącznicy")
-  L.append(">   (8 m od osi) — materiały rysują łącznice samą kreską,")
+  if z_arkuszy:
+    L.append("> - węzły i łącznice nie są policzone — arkusze rysują węzeł samym kółkiem,")
+  else:
+    L.append("> - kategoria „w łącznicach” opiera się na przyjętej szerokości łącznicy")
+    L.append(">   (8 m od osi) — materiały rysują łącznice samą kreską,")
   L.append("> - dane adresowe: PRG (GUGiK){}.".format(
       ", stan na {}".format(stan.strftime("%d.%m.%Y")) if stan else ""))
   L.append(">")
@@ -804,9 +819,10 @@ def zapisz_liste_dzialek():
       L.append("")
 
   if not cokolwiek:
-    return
+    return False
   with open(os.path.join(wersje.katalog_wynikow(), "dzialki.md"), "w") as f:
     f.write("\n".join(L) + "\n")
+  return True
 
 
 def warstwy_z_pliku(wariant):
@@ -952,6 +968,13 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
         adresy.to_file(sciezka_gpkg, driver="GPKG",
                        layer=WARSTWA_ADRESY, mode="a")
 
+    # Miary liczymy od sladu odczytanego z pliku, tak jak eksport mapy
+    # i --tylko-miary. Geometria w pamieci jest ta sama co do centymetra, ale
+    # zlozona w innej kolejnosci, a kilka dzialek lezy centymetry od progow
+    # 20/30/50/200 m: w wariancie C z 2025.11.03 po zmianie wersji GEOS raport
+    # mial w 200 m o jedna dzialke wiecej niz warstwa na mapie.
+    if zapisz_slad:
+      warstwy = dict(warstwy, **warstwy_z_pliku(wariant))
     teren = miary_terenu(wariant, warstwy)
     teren.update(miary_lacznic(wariant, warstwy["korytarz"],
                                warstwy.get("lacznice")))
@@ -988,10 +1011,11 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
   for kolumna in tabela.columns:
     if (kolumna.startswith(BUDYNKI) or kolumna.startswith("działki")):
       tabela[kolumna] = tabela[kolumna].astype("Int64")
-  tabela = tabela.sort_values("wariant").reset_index(drop=True)
+  porzadek = sorted(tabela["wariant"], key=wersje.klucz_wariantu)
+  tabela = tabela.set_index("wariant", drop=False).loc[porzadek].reset_index(drop=True)
   tabela.to_csv(sciezka, index=False)
   zapisz_liste_rozbiorek()
-  zapisz_liste_dzialek()
+  z_dzialkami = zapisz_liste_dzialek()
   # Pelna tabela ma ponad 50 kolumn — w terminalu pokazujemy przekroj,
   # komplet i tak idzie do podsumowanie.csv.
   skrot = ["wariant", W_SLADZIE, NAD_TUNELEM, W_LACZNICACH, DO_ROZBIORKI,
@@ -999,7 +1023,8 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
            BUDYNKI_OSWIATA, BUDYNKI_ZDROWIE, "działki", "zajęte [ha]"]
   skrot = [k for k in skrot if k in tabela.columns]
   postep("\n" + tabela[skrot].to_string(index=False))
-  postep("\nZapisano {0}/podsumowanie.csv, {0}/rozbiorka.md i {0}/dzialki.md"
+  postep(("\nZapisano {0}/podsumowanie.csv, {0}/rozbiorka.md i {0}/dzialki.md"
+          if z_dzialkami else "\nZapisano {0}/podsumowanie.csv i {0}/rozbiorka.md")
          .format(wersje.katalog_wynikow()))
   return tabela
 
@@ -1024,10 +1049,25 @@ def informacje_o_danych():
       print("  {}: BRAK PLIKU {}".format(wariant, sciezka_gml))
       continue
     nazwy = geometria.nazwy_warstw(wariant)
-    braki = [r for r in consts.WARSTWY_SLADU + ["os"] if r not in nazwy]
+    braki = braki_sladu(nazwy)
     print("  {}: warstw {:<3} {}".format(
         wariant, len(nazwy),
         "komplet" if not braki else "brak: " + ", ".join(braki)))
+
+
+def wydanie_z_arkuszy():
+  """Czy biezace wydanie ma gotowy pas z arkuszy GDDKiA zamiast linii jezdni
+  i skarp — wtedy opisy metody w listach musza mowic co innego."""
+  return any(consts.WARSTWA_KORYTARZA in geometria.nazwy_warstw(w)
+             for w in wersje.warianty())
+
+
+def braki_sladu(nazwy):
+  """Warstwy potrzebne do sladu, ktorych brak. Plik z gotowym korytarzem
+  (wydanie odczytane z arkuszy) nie potrzebuje linii jezdni i skarp."""
+  if consts.WARSTWA_KORYTARZA in nazwy:
+    return [r for r in ["os"] if r not in nazwy]
+  return [r for r in consts.WARSTWY_SLADU + ["os"] if r not in nazwy]
 
 
 def debug():
@@ -1041,7 +1081,7 @@ def debug():
       info = pyogrio.read_info(sciezka, layer=nazwa)
       print("  {:<24} {:<16} n={}".format(
           nazwa, str(info.get("geometry_type")), info.get("features")))
-    braki = [r for r in consts.WARSTWY_SLADU + ["os"] if r not in nazwy]
+    braki = braki_sladu(nazwy)
     print("  BRAKI: {}\n".format(", ".join(braki) if braki else "brak"))
 
 def _rozbierz_zapytanie(zapytanie):

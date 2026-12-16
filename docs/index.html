@@ -43,6 +43,8 @@
 
   .leaflet-tile-pane { filter: var(--filtr-kafelkow); }
   * { box-sizing: border-box; }
+  /* Atrybut hidden ma wygrac z regulami, ktore nadaja elementom display. */
+  [hidden] { display: none !important; }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
          color: var(--tekst); background: var(--tlo); }
   #uklad { display: flex; height: 100vh; }
@@ -213,6 +215,7 @@
       <input id="szukaj-dzialki" type="search" placeholder="np. 32/2 P-96 albo Włosań 117"
              autocomplete="off" aria-label="Szukaj działki">
       <div id="wyniki-dzialki"></div>
+      <p class="info" id="brak-dzialek" hidden></p>
     </div>
 
     <div class="sekcja">
@@ -221,6 +224,12 @@
         <span id="opis-wydania"></span><select id="wybor-wydania" hidden
         aria-label="Wydanie materiałów STEŚ"></select></p>
       <p class="uwaga" id="uwaga-wydania" hidden></p>
+      <p class="info" id="metoda-wydania" hidden>Te warianty GDDKiA pokazała
+        tylko na rysunkach 1:10&nbsp;000, bez linii jezdni i skarp. Zamiast
+        śladu drogi liczymy więc narysowany pas 80&nbsp;m (40&nbsp;m od osi
+        w każdą stronę), od którego GDDKiA liczy budynki do wyburzenia.
+        Pas odczytaliśmy z rysunku z dokładnością do kilku metrów, a liczby
+        nie są wprost porównywalne z wydaniem z listopada 2025.</p>
       <div class="warianty" id="warianty"></div>
       <p class="info" id="opis-wariantu" style="margin-top:8px"></p>
     </div>
@@ -228,11 +237,13 @@
     <div class="sekcja">
       <h2>Warstwy</h2>
       <label class="przelacznik"><input type="checkbox" data-warstwa="korytarz" checked> ślad drogi</label>
+      <div id="warstwa-lacznic">
       <label class="przelacznik"><input type="checkbox" data-warstwa="lacznice" checked> łącznice węzłów</label>
       <p class="uwaga">Materiały STEŚ rysują łącznice samą kreską, bez poboczy
       i skarp, które ma trasa główna — dlatego przy węzłach ze śladu zostają
       tylko estakady. Pas łącznic to przyjęte 8 m od kreski w każdą stronę,
       czyli szacunek, a nie pomiar; do „w śladzie” się nie liczy.</p>
+      </div>
       <label class="przelacznik"><input type="checkbox" data-warstwa="budynki" checked> budynki (EGiB)</label>
       <details class="rodzaje">
         <summary id="podsumowanie-rodzajow">rodzaj: wszystkie</summary>
@@ -252,6 +263,7 @@
         bo darmowy dostęp nie obejmuje tego atrybutu.</p>
       </details>
       <label class="przelacznik"><input type="checkbox" data-warstwa="adresy" checked> adresy (PRG)</label>
+      <div id="warstwa-dzialek">
       <label class="przelacznik"><input type="checkbox" data-warstwa="dzialki"> działki zajęte<span id="licznik-dzialek" class="uwaga"></span></label>
       <details class="rodzaje">
         <summary id="podsumowanie-zabudowy">zabudowa: wszystkie</summary>
@@ -270,6 +282,7 @@
       wtedy, gdy nic na niej nie stoi, a niezabudowanych jest wśród zajętych
       około 80%. Kliknięcie podaje identyfikator TERYT, obręb i to, ile z niej
       ubywa; wyszukiwarka wyżej — to samo dla każdego wariantu naraz.</p>
+      </div>
       <label class="przelacznik"><input type="checkbox" data-warstwa="osuwiska"> osuwiska</label>
       <label class="przelacznik"><input type="checkbox" data-warstwa="ruchy_masowe"> obszary zagrożone ruchami mas</label>
       <label class="przelacznik"><input type="checkbox" data-warstwa="powodz"> tereny zalewowe</label>
@@ -783,7 +796,8 @@ function odswiezLiczby() {
     };
     for (const warstwa of ["adresy", "budynki", "dzialki"]) {
       wiersz.querySelector('[data-liczba="' + warstwa + '"]').textContent =
-        liczby[warstwa].toLocaleString("pl-PL");
+        warstwa === "dzialki" && wydanieBezDzialek()
+          ? "—" : liczby[warstwa].toLocaleString("pl-PL");
     }
     const wlaczona = strefaWlaczona(strefa);
     wiersz.classList.toggle("wylaczona", !wlaczona);
@@ -797,7 +811,9 @@ function odswiezLiczby() {
   }
   document.getElementById("razem-adresy").textContent = sumaA.toLocaleString("pl-PL");
   document.getElementById("razem-budynki").textContent = sumaB.toLocaleString("pl-PL");
-  document.getElementById("razem-dzialki").textContent = sumaD.toLocaleString("pl-PL");
+  // Zero znaczyloby, ze droga nie tyka zadnej dzialki — a tu po prostu ich nie ma.
+  document.getElementById("razem-dzialki").textContent =
+    wydanieBezDzialek() ? "—" : sumaD.toLocaleString("pl-PL");
 }
 
 function warstwaWlaczona(nazwa) {
@@ -1348,6 +1364,43 @@ function odswiezWyborWydania() {
   }
   document.getElementById("wydanie-osadzenia").textContent =
     starsze ? "STEŚ z " + aktywne.nazwa : "";
+  document.getElementById("metoda-wydania").hidden = aktywne.metoda !== "korytarz";
+
+  // Wydanie odczytane z arkuszy GDDKiA nie ma dzialek ani lacznic — ich
+  // przelaczniki i wyszukiwarka nie mialyby czego pokazac. Zamiast wyszukiwarki
+  // mowimy wprost, gdzie dzialki sa.
+  const zArkuszy = aktywne.metoda === "korytarz";
+  document.getElementById("warstwa-dzialek").hidden = zArkuszy;
+  document.getElementById("warstwa-lacznic").hidden = zArkuszy;
+  document.getElementById("szukaj-dzialki").hidden = zArkuszy;
+  document.getElementById("wyniki-dzialki").hidden = zArkuszy;
+  const brak = document.getElementById("brak-dzialek");
+  brak.hidden = !zArkuszy;
+  brak.textContent = "";
+  if (zArkuszy) {
+    const zDzialkami = SPIS_WYDAN.wersje.find(w => w.metoda !== "korytarz");
+    brak.textContent = "Rysunki GDDKiA nie niosą ewidencji, więc w tym " +
+      "wydaniu działek nie ma.";
+    if (zDzialkami) {
+      const odnosnik = document.createElement("a");
+      odnosnik.href = "#";
+      odnosnik.textContent = "wydanie z " + zDzialkami.nazwa;
+      odnosnik.addEventListener("click", (z) => {
+        z.preventDefault();
+        zmienWydanie(zDzialkami.id);
+      });
+      brak.append(" Działki ma ", odnosnik, ".");
+    }
+    const pole = document.querySelector('[data-warstwa="dzialki"]');
+    if (pole.checked) {
+      pole.checked = false;
+      if (warstwyMapy.dzialki) mapa.removeLayer(warstwyMapy.dzialki);
+    }
+  }
+}
+
+function wydanieBezDzialek() {
+  return Boolean(wydanieAktywne) && opisWydania(wydanieAktywne).metoda === "korytarz";
 }
 
 function ustawWydanie(id) {

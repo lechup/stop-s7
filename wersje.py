@@ -146,10 +146,17 @@ def biezaca():
   return _biezaca or ustaw(None)
 
 
+def klucz_wariantu(nazwa):
+  """Porzadek wariantow: liczby w nazwie jako liczby, czyli W9 przed W12.
+  Litery A-F sortuja sie tak jak dotad."""
+  return [int(c) if c.isdigit() else c for c in re.split(r"(\d+)", nazwa)]
+
+
 def warianty(wersja=None):
   """Warianty wydania: te, dla ktorych lezy plik wariant-X.gpkg."""
   pliki = glob.glob(os.path.join(katalog_danych(wersja), "wariant-*.gpkg"))
-  return sorted(os.path.basename(p)[len("wariant-"):-len(".gpkg")] for p in pliki)
+  return sorted((os.path.basename(p)[len("wariant-"):-len(".gpkg")] for p in pliki),
+                key=klucz_wariantu)
 
 
 def opis(wersja=None):

@@ -359,9 +359,10 @@ def indeks_dzialek(korytarze, postep=print):
   import geopandas as gpd
   zebrane = {}
   for wariant, korytarz in korytarze.items():
-    gdf = gpd.read_file(geometria.sciezka(wariant), layer="dzialki")
-    gdf = gdf.to_crs(consts.CRS_METRYCZNY)
-    gdf["geometry"] = shapely.make_valid(gdf.geometry.values)
+    # Wydania odczytane z arkuszy GDDKiA (2026.12.11) dzialek nie maja.
+    gdf = functions.wczytaj_dzialki(wariant)
+    if gdf is None:
+      continue
 
     obszar = shapely.buffer(korytarz, PROMIEN_INDEKSU)
     bliskie = gdf.iloc[sorted(set(
@@ -574,12 +575,14 @@ def eksportuj(postep=print):
 
   postep("\nIndeks wyszukiwarki (promien {} m):".format(PROMIEN_INDEKSU))
   wiersze = indeks_adresow(korytarze, powierzchnie, lacznice)
-  rozmiar = zapisz_json(os.path.join(katalog, "adresy-index.json"), {
-      "warianty": list(korytarze),
-      "progi": consts.STREFY,
-      "promien": PROMIEN_INDEKSU,
-      "adresy": wiersze,
-  })
+  naglowek = {"warianty": list(korytarze)}
+  # Wydanie odczytane z arkuszy (pas 80 m zamiast sladu z jezdni i skarp) —
+  # strona mowi o tym przy wyborze wydania. Starsze wydania pola nie maja,
+  # wiec ich dane zostaja bajt w bajt takie same.
+  if any(consts.WARSTWA_KORYTARZA in geometria.nazwy_warstw(w) for w in korytarze):
+    naglowek["metoda"] = "korytarz"
+  rozmiar = zapisz_json(os.path.join(katalog, "adresy-index.json"), dict(
+      naglowek, progi=consts.STREFY, promien=PROMIEN_INDEKSU, adresy=wiersze))
   razem += rozmiar
   postep("  {} adresow, {:.0f} kB".format(len(wiersze), rozmiar / 1024))
   postep("\nRazem {:.1f} MB w {}/".format(razem / 1048576, katalog))
@@ -600,9 +603,12 @@ def zapisz_spis_wersji():
     if not wersje.WZORZEC.match(wersja) or not os.path.exists(indeks):
       continue
     with open(indeks, encoding="utf-8") as plik:
-      warianty = json.load(plik)["warianty"]
-    spis.append({"id": wersja, "katalog": os.path.basename(sciezka),
-                 "nazwa": wersje.czytelna(wersja), "warianty": warianty})
+      naglowek = json.load(plik)
+    wpis = {"id": wersja, "katalog": os.path.basename(sciezka),
+            "nazwa": wersje.czytelna(wersja), "warianty": naglowek["warianty"]}
+    if naglowek.get("metoda"):
+      wpis["metoda"] = naglowek["metoda"]
+    spis.append(wpis)
   if not spis:
     return None
   # Od najnowszego — w tej kolejnosci strona je wyswietla.

@@ -34,6 +34,22 @@ Plik `warianty/stes-2025.11.03/wariant-X.gpkg`.
 | `wezly` | 5 | 5 | 5 | — | — | — | symbol węzła (okrąg r = 100 m), nie obrys |
 | `zakres_budowy` | 72 | 78 | 74 | 47 | 38 | 45 | schemat zakresu budowy |
 
+### Wydanie 2026.12.11 (W9, W12, W14)
+
+Plik `warianty/stes-2026.12.11/wariant-W*.gpkg` nie pochodzi z serwisu, tylko
+z odczytu arkuszy PDF GDDKiA 1:10 000 ([odczytaj_arkusze.py](odczytaj_arkusze.py),
+opis w README, w części „Wydanie 2026.12.11”).
+
+| warstwa | rola |
+|---|---|
+| `korytarz` | **ślad gotowy** — pas 80 m (40 m od osi) i węższy pas estakad, tak jak narysowała je GDDKiA; zastępuje składanie śladu z `jezdnia`, `skarpy` i `estakady` |
+| `os` | oś trasy odczytana z arkusza (linia środkowa pasa i oś tuneli) |
+| `os_tunel` | odcinki tunelowe, razem z przerwą przy portalach |
+| `kilometraz_100m` | kilometraż co 100 m, rozłożony proporcjonalnie do długości z profilu GDDKiA |
+
+Nie ma `dzialki`, `uklad_wezlow` ani `estakady`. Węzły są na arkuszu tylko
+kółkiem, a ewidencji arkusz nie niesie.
+
 ## Warstwy wspólne
 
 Plik `warianty/stes-2025.11.03/kontekst.gpkg`. Są **bajt w bajt identyczne** we wszystkich
