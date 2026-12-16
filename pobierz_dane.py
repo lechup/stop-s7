@@ -113,6 +113,15 @@ def extract(archive, target_dir):
 def pobierz(force=False, keep=False):
   CACHE_DIR.mkdir(exist_ok=True)
 
+  # Dane z release'ow sprzed podzialu na wydania STES leza plasko
+  # (warianty/wariant-A.gpkg). Przenosimy je PRZED pobieraniem: inaczej
+  # archiwum warianty/stes-2025.11.03 rozpakowaloby sie obok, a przenoszenie
+  # zatrzymaloby sie na istniejacym pliku.
+  os.chdir(ROOT)
+  if wersje.przenies_stary_uklad():
+    print("Dane sprzed podziału na wydania przeniesione do wydania {}.".format(
+        wersje.STARY_UKLAD))
+
   for name, (dirname, expected) in dane.ARCHIVES.items():
     target_dir = ROOT / dirname
     print("\n{}:".format(name))
@@ -136,13 +145,6 @@ def pobierz(force=False, keep=False):
 
     if not keep:
       archive.unlink(missing_ok=True)
-
-  # Archiwa z release'ow sprzed podzialu na wydania STES rozpakowuja sie
-  # plasko (warianty/wariant-A.gpkg) — przenosimy je tam, gdzie szuka ich kod.
-  os.chdir(ROOT)
-  if wersje.przenies_stary_uklad():
-    print("\nDane sprzed podziału na wydania przeniesione do wydania {}.".format(
-        wersje.STARY_UKLAD))
 
   print("\nGotowe. Możesz uruchomić: ./uruchom.sh")
 

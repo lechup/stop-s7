@@ -850,14 +850,15 @@ ktoś, kto znalazł swoją działkę, nie miał czego wysłać sąsiadowi. Przed
 ## Dane wejściowe
 
 Katalogi `warianty/`, `wojewodztwa-adresy/` i `budynki/` nie są trzymane
-w repozytorium — po rozpakowaniu zajmują ok. 790 MB. Leżą jako assety release'a
+w repozytorium — po rozpakowaniu zajmują ok. 800 MB. Leżą jako assety release'a
 na GitHubie i pobiera je `pobierz_dane.py`:
 
 | katalog | zawartość | archiwum |
 |---|---|---|
-| `warianty/` | warstwy wariantów z materiałów STEŚ, katalog na wydanie | `warianty-stes.tar.gz` (37 MB) |
+| `warianty/stes-2026.12.11/` | warianty W9, W12, W14 odczytane z arkuszy GDDKiA | `warianty-stes-2026.12.11.tar.gz` (15 MB) |
+| `warianty/stes-2025.11.03/` | warianty A–F z materiałów STEŚ | `warianty-stes-2025.11.03.tar.gz` (37 MB) |
 | `wojewodztwa-adresy/` | punkty adresowe PRG dla małopolski | `wojewodztwa-adresy.tar.gz` (44 MB) |
-| `budynki/` | obrysy budynków EGiB przy korytarzu | `budynki.tar.gz` (1 MB) |
+| `budynki/` | obrysy budynków EGiB przy korytarzu | `budynki.tar.gz` (1,6 MB) |
 
 Przydatne opcje:
 
