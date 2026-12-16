@@ -100,6 +100,8 @@
   table.strefy th, table.strefy td { padding: 4px 6px; text-align: left;
                                      border-bottom: 1px solid var(--ramka); }
   table.strefy td.odl { text-align: right; font-variant-numeric: tabular-nums; }
+  table.strefy tr.wydanie th { padding-top: 10px; font-size: 12px; font-weight: 600;
+                               color: var(--przygasly); }
   .znacznik { display: inline-block; width: 11px; height: 11px; border-radius: 2px;
               margin-right: 6px; vertical-align: -1px; }
   table.strefy-tab { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -332,7 +334,10 @@
       <span id="zastrzezenia-arkuszy" hidden>Pas drogi odczytano z rysunków
       GDDKiA 1:10&nbsp;000 z dokładnością do kilku metrów — to pas 80&nbsp;m,
       a nie obrys zajęcia terenu. „Nad tunelem” to pas 30&nbsp;m od osi tunelu;
-      nad tunelem drążonym domy zostają, więc nie liczy się do wyburzeń.</span>
+      nad tunelem drążonym domy zostają, więc nie liczy się do wyburzeń.
+      Działki są z ewidencji (EGiB), a zajęta to ta, którą tnie pas 80&nbsp;m
+      — szerszy od terenu, który droga naprawdę zajmie, więc liczba zajętych
+      działek i ich udziały to górne oszacowanie.</span>
       <a href="metoda.html"><strong>Jak to policzono i czego nie wiemy</strong></a>
       · <a href="osadz.html">umieść mapę u siebie</a>
       · <a href="https://github.com/lechup/stop-s7">kod na GitHubie</a>.</p>
@@ -804,7 +809,7 @@ function odswiezLiczby() {
     };
     for (const warstwa of ["adresy", "budynki", "dzialki"]) {
       wiersz.querySelector('[data-liczba="' + warstwa + '"]').textContent =
-        warstwa === "dzialki" && wydanieZArkuszy()
+        warstwa === "dzialki" && wydanieBezDzialek()
           ? "—" : liczby[warstwa].toLocaleString("pl-PL");
     }
     const wlaczona = strefaWlaczona(strefa);
@@ -821,7 +826,7 @@ function odswiezLiczby() {
   document.getElementById("razem-budynki").textContent = sumaB.toLocaleString("pl-PL");
   // Zero znaczyloby, ze droga nie tyka zadnej dzialki — a tu po prostu ich nie ma.
   document.getElementById("razem-dzialki").textContent =
-    wydanieZArkuszy() ? "—" : sumaD.toLocaleString("pl-PL");
+    wydanieBezDzialek() ? "—" : sumaD.toLocaleString("pl-PL");
 }
 
 function warstwaWlaczona(nazwa) {
@@ -886,7 +891,8 @@ function stylObiektu(obiekt) {
     // od tej, kolo ktorej droga tylko przechodzi.
     const kod = kodStrefyZNazwy(p.strefa);
     const barwa = BARWY_HEX[kod] || "#7a7a75";
-    const zabrana = kod > 0 && kod <= PRZY_DRODZE;
+    // Nad tunelem drazonym (wydanie z arkuszy) dzialka zostaje u wlasciciela.
+    const zabrana = kod > 0 && kod <= PRZY_DRODZE && !(kod === 2 && wydanieZArkuszy());
     return { pane: "pane-dzialki", color: zabrana ? barwa : "#5f5f5a",
              weight: zabrana ? 1 : 0.7, opacity: 0.85,
              fill: true, fillColor: barwa,
@@ -943,8 +949,10 @@ function opisObiektu(p) {
     // mieszac: przy zajetej liczy sie udzial, przy pozostalych odleglosc.
     // Dzialka moze lezec 4 cm od krawedzi i nie byc zajeta — "0 m od drogi"
     // brzmialoby wtedy jak pomylka, wiec mowimy o przyleganiu.
+    const nadTunelem = p.strefa === "nad tunelem" && wydanieZArkuszy();
     const los = udzial > 0
       ? "zajęta w " + (udzial < 1 ? "mniej niż 1" : udzial.toLocaleString("pl-PL")) + "%"
+      : nadTunelem ? "nad tunelem, bez zajęcia"
       : (odleglosc < 1 ? "przylega do drogi, poza zajęciem"
          : "poza zajęciem, " + Math.round(odleglosc) + " m od drogi");
     const wiersze = ["<strong>" + tytul + "</strong>"];
@@ -954,8 +962,9 @@ function opisObiektu(p) {
     wiersze.push("<strong>" + los + "</strong>");
     if (p.strefa) wiersze.push("strefa: " + p.strefa);
     if (p.teryt) wiersze.push('<span class="uwaga">' + p.teryt + "</span>");
-    wiersze.push('<span class="uwaga">wariant ' + wariantAktywny +
-                 " — ślad, pas nad tunelem albo łącznica węzła</span>");
+    wiersze.push('<span class="uwaga">wariant ' + wariantAktywny + (wydanieZArkuszy()
+      ? " — zajęcie liczone z pasa 80 m, szerszego od faktycznego: to górne oszacowanie"
+      : " — ślad, pas nad tunelem albo łącznica węzła") + "</span>");
     return wiersze.join("<br>");
   }
 
@@ -1096,35 +1105,73 @@ function odswiezOpis() {
   element.textContent = "";
 }
 
+// Indeksy wyszukiwarek sa wspolne dla wszystkich wydan: adres przy trasie
+// z 2025 musi sie znalezc takze wtedy, gdy na mapie jest wydanie z 2026,
+// w ktorym trasa biegnie gdzie indziej. Wiersz niesie pomiary kazdego wydania
+// po kolei (indeks.wydania), wiec zmiana wydania nie wymaga nowego pliku.
 async function wczytajIndeks() {
   if (indeks) return indeks;
   if (!indeksWczytywany) {
-    const pokolenie = pokolenieWydania;
-    indeksWczytywany = fetch(daneWydania("adresy-index.json"))
-      .then(r => r.json()).then(d => {
-        if (pokolenie === pokolenieWydania) { indeks = d; odswiezOpis(); }
-        return d;
-      });
+    indeksWczytywany = fetch("dane/adresy-index.json")
+      .then(r => r.json()).then(d => { indeks = d; odswiezOpis(); return d; });
   }
   return indeksWczytywany;
 }
 
+// Kolejnosc wydan w tabelce wyniku: aktywne najpierw, reszta tak jak
+// w indeksie, czyli od najnowszego.
+function kolejnoscWydan(wydania) {
+  const aktywne = wydania.findIndex(w => w.id === wydanieAktywne);
+  const reszta = wydania.map((_, i) => i).filter(i => i !== aktywne);
+  return aktywne < 0 ? reszta : [aktywne].concat(reszta);
+}
+
+function wierszWydania(id, kolumny) {
+  const opis = opisWydania(id);
+  return '<tr class="wydanie"><th colspan="' + kolumny + '">STEŚ z ' +
+    (opis ? opis.nazwa : id) + (id === wydanieAktywne ? " (na mapie)" : "") +
+    "</th></tr>";
+}
+
+// "Nad tunelem" w wydaniu z arkuszy to nie wyburzenie — w tabelce musi to
+// byc widac, bo obok stoja wiersze wydania, w ktorym liczy sie inaczej.
+function etykietaWTabeli(kod, progi, id) {
+  const opis = opisWydania(id);
+  if (kod === 2 && opis && opis.metoda === "korytarz") return "nad tunelem, bez wyburzeń";
+  return etykietaStrefy(kod, progi);
+}
+
 function tabelaDlaAdresu(wiersz) {
   const progi = indeks.progi;
-  // Kilometraz pozwala odwolac sie do miejsca tak, jak robia to materialy
-  // konsultacyjne — przy pisaniu uwag ma to znaczenie proceduralne.
-  const km = wiersz[7] || {};
+  const wiele = indeks.wydania.length > 1;
   let html = '<table class="strefy"><tr><th>wariant</th><th class="odl">odległość</th>' +
              "<th>strefa</th><th>km</th></tr>";
-  wiersz[6].forEach((para, i) => {
-    const [odleglosc, kod] = para;
-    const wariant = indeks.warianty[i];
-    html += "<tr><td>" + wariant +
-      '</td><td class="odl">' + odleglosc + " m</td><td>" +
-      '<span class="znacznik" style="background:' + (BARWY_HEX[kod] || "#999") + '"></span>' +
-      etykietaStrefy(kod, progi) + '</td><td class="uwaga">' +
-      (km[wariant] || "") + "</td></tr>";
-  });
+  for (const n of kolejnoscWydan(indeks.wydania)) {
+    const { id, warianty } = indeks.wydania[n];
+    const pomiary = wiersz[6][n] || [];
+    // Kilometraz pozwala odwolac sie do miejsca tak, jak robia to materialy
+    // konsultacyjne — przy pisaniu uwag ma to znaczenie proceduralne.
+    const km = wiersz[7][n] || {};
+    if (wiele) html += wierszWydania(id, 4);
+    // Wydanie, ktore adresu nie dotyczy, zwijamy do jednej linijki — inaczej
+    // tabelka adresu przy nowej trasie rozrastalaby sie o szesc wierszy "poza".
+    if (id !== wydanieAktywne && pomiary.every(([, kod]) => kod === 0)) {
+      const i = pomiary.reduce((a, b, j) => (b[0] < pomiary[a][0] ? j : a), 0);
+      html += '<tr><td colspan="4" class="uwaga">poza ' + progi[progi.length - 1] +
+        " m od wszystkich wariantów" + (pomiary.length
+          ? " (najbliżej " + warianty[i] + ", " + pomiary[i][0].toLocaleString("pl-PL") + " m)"
+          : "") + "</td></tr>";
+      continue;
+    }
+    pomiary.forEach(([odleglosc, kod], i) => {
+      const wariant = warianty[i];
+      html += "<tr><td>" + wariant +
+        '</td><td class="odl">' + odleglosc.toLocaleString("pl-PL") + " m</td><td>" +
+        '<span class="znacznik" style="background:' + (BARWY_HEX[kod] || "#999") + '"></span>' +
+        etykietaWTabeli(kod, progi, id) + '</td><td class="uwaga">' +
+        (km[wariant] || "") + "</td></tr>";
+    });
+  }
   return html + "</table>";
 }
 
@@ -1159,38 +1206,46 @@ let indeksDzialekWczytywany = null;
 async function wczytajIndeksDzialek() {
   if (indeksDzialek) return indeksDzialek;
   if (!indeksDzialekWczytywany) {
-    const pokolenie = pokolenieWydania;
-    indeksDzialekWczytywany = fetch(daneWydania("dzialki-index.json"))
-      .then(r => r.json()).then(d => {
-        if (pokolenie === pokolenieWydania) indeksDzialek = d;
-        return d;
-      });
+    indeksDzialekWczytywany = fetch("dane/dzialki-index.json")
+      .then(r => r.json()).then(d => { indeksDzialek = d; return d; });
   }
   return indeksDzialekWczytywany;
 }
 
 // Kodowanie z indeksu: dodatnia = procent zajecia, zero = tyka ale ponizej 1%,
-// ujemna = odleglosc w metrach, brak = dalej niz promien indeksu.
+// ujemna = odleglosc w metrach, "t" = nad tunelem, ktory jej nie zajmuje
+// (wydanie z arkuszy), brak = dalej niz promien indeksu.
 function opisDzialki(wartosc) {
   if (wartosc === undefined) {
     return { tekst: "ponad " + indeksDzialek.promien + " m", zajeta: false };
   }
-  if (wartosc < 0) return { tekst: (-wartosc) + " m", zajeta: false };
+  if (wartosc === "t") return { tekst: "nad tunelem, bez zajęcia", zajeta: false };
+  if (wartosc < 0) return { tekst: (-wartosc).toLocaleString("pl-PL") + " m", zajeta: false };
   if (wartosc === 0) return { tekst: "zajęta (<1%)", zajeta: true };
   return { tekst: "zajęta w " + wartosc + "%", zajeta: true };
 }
 
 function tabelaDlaDzialki(wiersz) {
-  const udzialy = wiersz[7];
-  const km = wiersz[8] || {};
+  const wiele = indeksDzialek.wydania.length > 1;
   let html = '<table class="strefy"><tr><th>wariant</th><th class="odl">działka</th>' +
              "<th>km</th></tr>";
-  for (const wariant of indeksDzialek.warianty) {
-    const { tekst, zajeta } = opisDzialki(udzialy[wariant]);
-    html += "<tr><td>" + wariant + '</td><td class="odl">' +
-      (zajeta ? "<strong>" + tekst + "</strong>"
-              : '<span class="uwaga">' + tekst + "</span>") +
-      '</td><td class="uwaga">' + (km[wariant] || "") + "</td></tr>";
+  for (const n of kolejnoscWydan(indeksDzialek.wydania)) {
+    const { id, warianty } = indeksDzialek.wydania[n];
+    const udzialy = wiersz[7][n] || {};
+    const km = wiersz[8][n] || {};
+    if (wiele) html += wierszWydania(id, 3);
+    if (id !== wydanieAktywne && warianty.every(w => udzialy[w] === undefined)) {
+      html += '<tr><td colspan="3" class="uwaga">ponad ' + indeksDzialek.promien +
+        " m od wszystkich wariantów</td></tr>";
+      continue;
+    }
+    for (const wariant of warianty) {
+      const { tekst, zajeta } = opisDzialki(udzialy[wariant]);
+      html += "<tr><td>" + wariant + '</td><td class="odl">' +
+        (zajeta ? "<strong>" + tekst + "</strong>"
+                : '<span class="uwaga">' + tekst + "</span>") +
+        '</td><td class="uwaga">' + (km[wariant] || "") + "</td></tr>";
+    }
   }
   return html + "</table>";
 }
@@ -1265,8 +1320,8 @@ async function szukajDzialki(zapytanie, cicho) {
 
   if (!trafienia.length) {
     pojemnik.innerHTML = '<p class="info">Nic nie pasuje. Indeks obejmuje tylko ' +
-      'działki w promieniu ' + indeksDzialek.promien + ' m od któregoś wariantu — ' +
-      'jeśli Twojej tu nie ma, leży dalej niż to od wszystkich.</p>';
+      'działki w promieniu ' + indeksDzialek.promien + ' m od któregoś wariantu ' +
+      'z któregoś wydania — jeśli Twojej tu nie ma, leży dalej niż to od wszystkich.</p>';
     return;
   }
   pojemnik.innerHTML = "";
@@ -1312,8 +1367,8 @@ async function szukaj(zapytanie, cicho) {
 
   if (!trafienia.length) {
     pojemnik.innerHTML = '<p class="info">Nic nie pasuje. Indeks obejmuje adresy do ' +
-      indeks.promien + ' m od któregokolwiek wariantu — jeśli Twojego tu nie ma, ' +
-      'leży dalej niż ' + indeks.promien + ' m od wszystkich.</p>';
+      indeks.promien + ' m od któregokolwiek wariantu z któregokolwiek wydania — ' +
+      'jeśli Twojego tu nie ma, leży dalej niż ' + indeks.promien + ' m od wszystkich.</p>';
     return;
   }
 
@@ -1378,23 +1433,22 @@ function odswiezWyborWydania() {
     starsze ? "STEŚ z " + aktywne.nazwa : "";
   document.getElementById("metoda-wydania").hidden = aktywne.metoda !== "korytarz";
 
-  // Wydanie odczytane z arkuszy GDDKiA nie ma dzialek ani lacznic — ich
-  // przelaczniki i wyszukiwarka nie mialyby czego pokazac. Zamiast wyszukiwarki
-  // mowimy wprost, gdzie dzialki sa.
+  // Wydanie odczytane z arkuszy GDDKiA nie ma lacznic, wiec ich przelacznik
+  // nie mialby czego pokazac. Wydanie bez warstwy dzialek chowa jej
+  // przelacznik i mowi wprost, gdzie dzialki sa. Wyszukiwarka dzialek
+  // zostaje zawsze, bo jej indeks jest wspolny dla wydan.
   const zArkuszy = aktywne.metoda === "korytarz";
+  const bezDzialek = aktywne.dzialki === false;
   document.getElementById("zastrzezenia-sladu").hidden = zArkuszy;
   document.getElementById("zastrzezenia-arkuszy").hidden = !zArkuszy;
-  document.getElementById("warstwa-dzialek").hidden = zArkuszy;
+  document.getElementById("warstwa-dzialek").hidden = bezDzialek;
   document.getElementById("warstwa-lacznic").hidden = zArkuszy;
-  document.getElementById("szukaj-dzialki").hidden = zArkuszy;
-  document.getElementById("wyniki-dzialki").hidden = zArkuszy;
   const brak = document.getElementById("brak-dzialek");
-  brak.hidden = !zArkuszy;
+  brak.hidden = !bezDzialek;
   brak.textContent = "";
-  if (zArkuszy) {
-    const zDzialkami = SPIS_WYDAN.wersje.find(w => w.metoda !== "korytarz");
-    brak.textContent = "Rysunki GDDKiA nie niosą ewidencji, więc w tym " +
-      "wydaniu działek nie ma.";
+  if (bezDzialek) {
+    const zDzialkami = SPIS_WYDAN.wersje.find(w => w.dzialki !== false);
+    brak.textContent = "W tym wydaniu nie ma warstwy działek na mapie.";
     if (zDzialkami) {
       const odnosnik = document.createElement("a");
       odnosnik.href = "#";
@@ -1413,10 +1467,15 @@ function odswiezWyborWydania() {
   }
 }
 
-// Wydanie odczytane z arkuszy GDDKiA: bez dzialek i lacznic, a pas nad
-// tunelem nie liczy sie do wyburzen (tunele 2-10 km, najpewniej drazone).
+// Wydanie odczytane z arkuszy GDDKiA: bez lacznic, a pas nad tunelem nie
+// liczy sie do wyburzen ani do zajecia dzialek (tunele 2-10 km, najpewniej
+// drazone).
 function wydanieZArkuszy() {
   return Boolean(wydanieAktywne) && opisWydania(wydanieAktywne).metoda === "korytarz";
+}
+
+function wydanieBezDzialek() {
+  return Boolean(wydanieAktywne) && opisWydania(wydanieAktywne).dzialki === false;
 }
 
 // Strefa przylegajaca do drogi idzie w dymku pogrubiona. Przy wydaniu
@@ -1432,8 +1491,6 @@ function ustawWydanie(id) {
   wydanieAktywne = id;
   WARIANTY = opisWydania(id).warianty;
   pokolenieWydania++;
-  indeks = null; indeksWczytywany = null;
-  indeksDzialek = null; indeksDzialekWczytywany = null;
   miary = null;
   zbudujPrzyciskiWariantow();
   odswiezWyborWydania();
@@ -1444,9 +1501,8 @@ async function zmienWydanie(id) {
   zdarzenie("wydanie-" + id, "Wydanie STEŚ " + id);
   ustawWydanie(id);
   await pokazWariant(WARIANTY.includes(wariantAktywny) ? wariantAktywny : WARIANTY[0]);
-  // Odpowiedz wyszukiwarki dotyczy konkretnego wydania — ten sam dom moze
-  // w nowym lezec zupelnie gdzie indziej wzgledem trasy, wiec liczymy ja
-  // od nowa, zamiast zostawic tabelke ze starego.
+  // Indeks jest wspolny, ale tabelka wyniku zaczyna sie od wydania na mapie
+  // — rysujemy ja od nowa, zeby szlo ono pierwsze.
   if (adresWybrany) {
     odtworzAdres(kluczAdresu(adresWybrany), false);
   } else if (dzialkaWybrana) {
@@ -1712,13 +1768,9 @@ async function odtworzAdres(klucz, zLinku) {
   const nazwa = klucz.split("|").filter(Boolean).join(" ");
   if (!wiersz) {
     // Link moze pochodzic ze starszego rocznika danych — mowimy o tym wprost,
-    // zamiast cicho pokazac mape bez adresu. Po zmianie wydania powod jest
-    // inny: indeks obejmuje tylko otoczenie wariantow danego wydania.
-    pojemnik.innerHTML = zLinku
-      ? '<p class="info">Nie znalazłem adresu z linku (' + nazwa + '). Dane ' +
-        'adresowe mogły się zmienić — spróbuj wyszukać go ręcznie.</p>'
-      : '<p class="info">' + nazwa + ' leży dalej niż ' + indeks.promien +
-        ' m od wszystkich wariantów tego wydania.</p>';
+    // zamiast cicho pokazac mape bez adresu.
+    pojemnik.innerHTML = '<p class="info">Nie znalazłem adresu ' + nazwa +
+      '. Dane adresowe mogły się zmienić — spróbuj wyszukać go ręcznie.</p>';
     return;
   }
   document.getElementById("szukaj").value =
@@ -1737,11 +1789,8 @@ async function odtworzDzialke(teryt, zLinku) {
   const wiersz = indeksDzialek.dzialki.find(w => w[0] === teryt);
   const pojemnik = document.getElementById("wyniki-dzialki");
   if (!wiersz) {
-    pojemnik.innerHTML = zLinku
-      ? '<p class="info">Nie znalazłem działki z linku (' + teryt + '). ' +
-        'Ewidencja mogła się zmienić — spróbuj wyszukać ją ręcznie.</p>'
-      : '<p class="info">Działka ' + teryt + ' leży dalej niż ' +
-        indeksDzialek.promien + ' m od wszystkich wariantów tego wydania.</p>';
+    pojemnik.innerHTML = '<p class="info">Nie znalazłem działki ' + teryt +
+      '. Ewidencja mogła się zmienić — spróbuj wyszukać ją ręcznie.</p>';
     return;
   }
   document.getElementById("szukaj-dzialki").value = teryt;

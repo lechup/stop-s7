@@ -185,7 +185,14 @@ def odczytaj_pas(pas, bialy):
 
 def odczytaj_kreski(linia, pasy):
   """Skladowe ciemnej linii poza pasem — kreski osi tunelu (i resztki kola
-  wezla, ktore przy skladaniu osi zostaja niewykorzystane)."""
+  wezla, ktore przy skladaniu osi zostaja niewykorzystane).
+
+  Najpierw otwarcie kwadratem 5 px: kreski tunelu maja 7-8 px grubosci,
+  a ramki tabliczek z nazwa wariantu tego samego koloru 2-3 px. Na arkuszu
+  W12 tabliczka "W12" lezy wprost na osi tunelu przy ul. Petrazyckiego
+  i bez tego jej obrys wchodzil do lancucha kresek: os robila tam schodek
+  do 22 m w bok na ok. 200 m."""
+  linia = rozszerz(~rozszerz(~linia, 2), 2)
   poza = wieloboki_z_maski(linia)
   if pasy:
     poza = poza.difference(shapely.union_all(pasy).buffer(6))

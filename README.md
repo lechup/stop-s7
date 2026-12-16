@@ -103,15 +103,22 @@ wariantu:
 ```bash
 .venv/bin/python odczytaj_arkusze.py             # W9, W12, W14 z _pobrane/gddkia-2026.12.15/
 .venv/bin/python odczytaj_arkusze.py --wariant W12
+.venv/bin/python pobierz_dzialki.py --stes 2026.12.11   # działki EGiB do 500 m od pasa
 ./uruchom.sh --stes 2026.12.11
 ```
+
+Tabliczki z nazwą wariantu („W12”) mają ramkę w kolorze osi tunelu i bywają
+narysowane wprost na niej. Ramka ma 2–3 px grubości, a kreski tunelu 7–8 px,
+więc przed składaniem kresek maska linii przechodzi przez otwarcie kwadratem
+5 px. Bez tego oś W12 przy ul. Petrażyckiego szła po obrysie tabliczki
+i robiła schodek do 22 m w bok na około 200 m.
 
 Kontrola odczytu:
 
 | wariant | oś | wg profilu GDDKiA | tunele | wg GDDKiA | granice gmin ≤2 px (3,4 m) |
 |---|---|---|---|---|---|
 | W9 | 23,79 km | 23,91 km | 7,71 + 2,22 km | 7,7 + 2,3 km | 96,1% |
-| W12 | 22,92 km | 23,00 km | 7,75 + 9,74 km | 7,7 + 9,8 km | 94,1% |
+| W12 | 22,86 km | 23,00 km | 7,70 + 9,74 km | 7,7 + 9,8 km | 94,1% |
 | W14 | 23,01 km | 23,13 km | 5 tuneli, 13,77 km | 5 tuneli, 14,3 km | 95,2% |
 
 Położenie zgadza się z opisem GDDKiA także tam, gdzie dopasowanie go nie
@@ -138,8 +145,11 @@ budynki „do 40 m od osi”. Do tego:
   i będą najpewniej drążone (patrz [Tunele](#tunele)),
 - **nie ma łącznic.** Węzły są na arkuszu tylko kółkiem, więc kategoria
   „w łącznicach” jest pusta,
-- **nie ma działek.** Arkusze nie niosą ewidencji, więc kolumny działek
-  i zajętej powierzchni są puste, a nie zerowe,
+- **działki są z EGiB, a nie z materiałów.** Arkusze nie niosą ewidencji,
+  więc `pobierz_dzialki.py` pobiera działki z usługi WFS GUGiK (warstwa
+  `ms:dzialki`) do 500 m od pasa. Zajęta jest działka, którą tnie pas 80 m
+  odcinków naziemnych; nad tunelem działka zajęta nie jest. Pas jest szerszy
+  od faktycznego zajęcia, więc liczby działek i udziały to górne oszacowanie,
 - **osuwiska z `kontekst.gpkg` sięgają tylko do szerokości 49,958°.** Odcinek
   Kliny–Sidzina nowych wariantów nie jest nimi pokryty.
 
@@ -147,9 +157,22 @@ Wyniki (paczka PRG z 15.12.2026, EGiB z 16.12.2026):
 
 | wariant | adresy do rozbiórki | nad tunelem, poza rozbiórką | adresy ≤200 m | budynki mieszkalne w pasie |
 |---|---|---|---|---|
-| W9 | 53 | 53 | 1 093 | 55 |
-| W12 | 6 | 91 | 962 | 9 |
-| W14 | 44 | 52 | 894 | 43 |
+| W9 | 53 | 54 | 1 094 | 55 |
+| W12 | 6 | 92 | 956 | 9 |
+| W14 | 44 | 52 | 893 | 43 |
+
+Działki (EGiB z 16.12.2026; górne oszacowanie, bo pas jest szerszy od
+faktycznego zajęcia):
+
+| wariant | zajęte w pasie | w tym zabudowane | zajęte >50% | zajęte >90% | zajęte [ha] | nad tunelem, bez zajęcia |
+|---|---|---|---|---|---|---|
+| W9 | 736 | 145 | 294 | 151 | 106,7 | 425 |
+| W12 | 232 | 49 | 92 | 43 | 44,8 | 701 |
+| W14 | 456 | 91 | 217 | 132 | 67,7 | 559 |
+
+Zajęte hektary prawie równają się polu pasa (107,2, 45,2 i 68,6 ha). Drogi,
+rowy i potoki też są działkami, więc pas jest pokryty działkami niemal
+w całości.
 
 Strona pokazuje przy tym wydaniu notę o metodzie (`"metoda": "korytarz"`
 w `wersje.json`).
@@ -747,15 +770,26 @@ Każde wydanie dostaje katalog `docs/dane/stes-<data>/`:
 
 | plik | zawartość | po gzipie |
 |---|---|---|
-| `wariant-X.geojson` | korytarz, budynki, adresy i warstwy terenowe jednego wariantu | 194–299 kB |
-| `wariant-X-dzialki.geojson` | działki do 200 m od drogi ze strefą, wczytywane leniwie | 460–560 kB |
-| `dzialki-index.json` | 31 565 działek: procent zajęcia albo odległość, z kilometrażem | 645 kB |
+| `wariant-X.geojson` | korytarz, budynki, adresy i warstwy terenowe jednego wariantu | 171–299 kB |
+| `wariant-X-dzialki.geojson` | działki do 200 m od drogi ze strefą, wczytywane leniwie | 280–560 kB |
 | `miary.json` | miary terenowe do panelu, czytane z `podsumowanie.csv` | 2 kB |
-| `adresy-index.json` | 13 924 adresy z odległością do każdego wariantu, z kilometrażem | 395 kB |
+| `wydanie.json` | warianty wydania, metoda (`"korytarz"` przy arkuszach), brak działek | <1 kB |
 
-a `docs/dane/wersje.json` spisuje wydania, z listą wariantów każdego i wskazaniem
-domyślnego (najnowszego). Spis powstaje z tego, co faktycznie leży
-w `docs/dane/`, więc eksport jednego wydania nie wymazuje pozostałych.
+Wspólne dla wszystkich wydań są:
+
+| plik | zawartość | po gzipie |
+|---|---|---|
+| `wersje.json` | spis wydań z wariantami każdego i wskazaniem domyślnego (najnowszego) | <1 kB |
+| `adresy-index.json` | 17 340 adresów z odległością i strefą dla każdego wariantu każdego wydania, z kilometrażem | 650 kB |
+| `dzialki-index.json` | 42 849 działek: procent zajęcia albo odległość dla każdego wariantu każdego wydania, z kilometrażem | 1 000 kB |
+
+Indeksy są wspólne, bo nowe trasy biegną gdzie indziej niż stare. Przy
+indeksie na wydanie adres przy trasie z 2025 nie znajdował się na stronie
+z wydaniem z 2026. Działkę, której nie ma w danych jednego wydania (warstwa
+STEŚ 2025 sięga 300–500 m od trasy), mierzymy obrysem z drugiego.
+`wersje.json` powstaje z tego, co faktycznie leży w `docs/dane/`, a indeksy
+liczą się zawsze dla wszystkich wydań ze spisu, więc eksport jednego wydania
+nie wymazuje pozostałych.
 
 Jedno wydanie waży 3,6 MB po kompresji, ale nikt nie pobiera całości: przeglądarka
 bierze jeden wariant naraz, a działki i indeksy wyszukiwarek dopiero wtedy, gdy

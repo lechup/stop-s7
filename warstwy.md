@@ -46,9 +46,13 @@ opis w README, w części „Wydanie 2026.12.11”).
 | `os` | oś trasy odczytana z arkusza (linia środkowa pasa i oś tuneli) |
 | `os_tunel` | odcinki tunelowe, razem z przerwą przy portalach |
 | `kilometraz_100m` | kilometraż co 100 m, rozłożony proporcjonalnie do długości z profilu GDDKiA |
+| `dzialki` | **miara** — działki ewidencyjne do 500 m od pasa, z EGiB ([pobierz_dzialki.py](pobierz_dzialki.py)), w tym samym układzie kolumn co w STEŚ; W9 11 200, W12 9 586, W14 9 389 |
 
-Nie ma `dzialki`, `uklad_wezlow` ani `estakady`. Węzły są na arkuszu tylko
-kółkiem, a ewidencji arkusz nie niesie.
+Nie ma `uklad_wezlow` ani `estakady`. Węzły są na arkuszu tylko kółkiem.
+Ewidencji arkusz nie niesie, więc działki dokłada `pobierz_dzialki.py`.
+Tam, gdzie zasięgi się pokrywają, nazwy obrębów, numery i powierzchnie
+zgadzają się z warstwą `dzialki` z wydania 2025.11.03 (5 259 tych samych
+identyfikatorów, zero różnic), więc STEŚ też brał je z EGiB.
 
 ## Warstwy wspólne
 

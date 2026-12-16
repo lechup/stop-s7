@@ -69,6 +69,8 @@ POLA_KONDYGNACJI = ["KONDYGNACJE_NADZIEMNE", "KONDYGNACJE_PODZIEMNE"]
 # Czesc wspolna / suma obrysow — ponizej tego to juz inny budynek pod tym
 # samym numerem (przebudowa, nowy pomiar), wiec stara liczba nie pasuje.
 ZGODNOSC_OBRYSU = 0.9
+
+
 def korytarz():
   """Korytarz i lacznice wszystkich wydan i wariantow + najdalsza strefa."""
   slady = []
@@ -103,13 +105,13 @@ def filtr_prostokata(granice):
       "</gml:Polygon></fes:Intersects></fes:Filter>".format(CRS_URN, pozycje))
 
 
-def adres(filtr, **dodatkowe):
+def adres(filtr, warstwa=WARSTWA, **dodatkowe):
   parametry = {
       "service": "wfs",
       "request": "GetFeature",
       "version": "2.0.0",
       "srsname": CRS_URN,
-      "typenames": WARSTWA,
+      "typenames": warstwa,
       "filter": filtr,
   }
   parametry.update(dodatkowe)
@@ -133,30 +135,31 @@ def pobierz(url, opis):
       time.sleep(czekaj)
 
 
-def ile_obiektow(filtr):
-  tresc = pobierz(adres(filtr, resulttype="hits"), "zliczanie obiektow")
+def ile_obiektow(filtr, warstwa=WARSTWA):
+  tresc = pobierz(adres(filtr, warstwa, resulttype="hits"), "zliczanie obiektow")
   dopasowanie = re.search(rb'numberMatched="(\d+)"', tresc)
   return int(dopasowanie.group(1)) if dopasowanie else None
 
 
-def pobierz_strony(filtr, razem, od_nowa=False, przedrostek="strona"):
+def pobierz_strony(filtr, razem, od_nowa=False, przedrostek="strona",
+                   warstwa=WARSTWA, katalog=KATALOG_STRON):
   """Pobiera kolejne strony wynikow. Gotowe strony pomija, wiec da sie wznowic.
 
   Tylko awaryjnie — patrz pobierz_kafle, dlaczego stronicowanie gubi obiekty."""
-  os.makedirs(KATALOG_STRON, exist_ok=True)
+  os.makedirs(katalog, exist_ok=True)
   pliki = []
   indeks = 0
   numer = 0
   while True:
     numer += 1
-    plik = os.path.join(KATALOG_STRON, "{}-{:06d}.gml".format(przedrostek, indeks))
+    plik = os.path.join(katalog, "{}-{:06d}.gml".format(przedrostek, indeks))
     pliki.append(plik)
 
     if os.path.exists(plik) and os.path.getsize(plik) > 0 and not od_nowa:
       zwrocone = NA_STRONE
       print("  strona {:>3} (od {:>6}) — juz pobrana".format(numer, indeks))
     else:
-      url = adres(filtr, count=str(NA_STRONE), startindex=str(indeks))
+      url = adres(filtr, warstwa, count=str(NA_STRONE), startindex=str(indeks))
       start = time.time()
       tresc = pobierz(url, "strona od {}".format(indeks))
       dopasowanie = re.search(rb'numberReturned="(\d+)"', tresc)
@@ -178,7 +181,8 @@ def pobierz_strony(filtr, razem, od_nowa=False, przedrostek="strona"):
   return pliki
 
 
-def pobierz_kafle(granice, obszar, od_nowa=False, glebokosc=0, licznik=None):
+def pobierz_kafle(granice, obszar, od_nowa=False, glebokosc=0, licznik=None,
+                  warstwa=WARSTWA, katalog=KATALOG_STRON):
   """Pobiera prostokat kaflami, z ktorych kazdy miesci sie w jednym zadaniu.
 
   Stronicowanie (startindex) tej uslugi gubi obiekty: usluga zbiorcza sklada
@@ -188,19 +192,20 @@ def pobierz_kafle(granice, obszar, od_nowa=False, glebokosc=0, licznik=None):
   powtorzeniami, a w samych Myslenicach brakowalo 366 budynkow, ktore
   w ewidencji sa. Dzielimy wiec prostokat na cwiartki tak dlugo, az kafel ma
   mniej niz NA_STRONE obiektow, i kazdy pobieramy jednym zadaniem. Kafle,
-  ktore nie dotykaja korytarza, pomijamy w ogole."""
+  ktore nie dotykaja korytarza, pomijamy w ogole. Tak samo dla dzialek
+  (warstwa ms:dzialki, patrz pobierz_dzialki.py)."""
   if licznik is None:
     licznik = {"kafli": 0, "obiektow": 0}
   if not shapely.intersects(shapely.box(*granice), obszar):
     return []
   minx, miny, maxx, maxy = granice
-  plik = os.path.join(KATALOG_STRON, "kafel-{:.0f}-{:.0f}-{:.0f}-{:.0f}.gml".format(
+  plik = os.path.join(katalog, "kafel-{:.0f}-{:.0f}-{:.0f}-{:.0f}.gml".format(
       minx, miny, maxx, maxy))
   if os.path.exists(plik) and os.path.getsize(plik) > 0 and not od_nowa:
     return [plik]
 
   filtr = filtr_prostokata(granice)
-  razem = ile_obiektow(filtr)
+  razem = ile_obiektow(filtr, warstwa)
   time.sleep(PRZERWA)
   if razem is None or razem >= NA_STRONE:
     if glebokosc >= 14 or razem is None:
@@ -208,19 +213,21 @@ def pobierz_kafle(granice, obszar, od_nowa=False, glebokosc=0, licznik=None):
       # stronicowanie, z jego wada, ale tylko dla tego kafla.
       print("  kafel {:.0f} {:.0f}: {} obiektow, stronicuje".format(minx, miny, razem))
       return pobierz_strony(filtr, razem, od_nowa=od_nowa,
-                            przedrostek=os.path.basename(plik)[:-4])
+                            przedrostek=os.path.basename(plik)[:-4],
+                            warstwa=warstwa, katalog=katalog)
     sx, sy = (minx + maxx) / 2, (miny + maxy) / 2
     pliki = []
     for cwiartka in ((minx, miny, sx, sy), (sx, miny, maxx, sy),
                      (minx, sy, sx, maxy), (sx, sy, maxx, maxy)):
-      pliki += pobierz_kafle(cwiartka, obszar, od_nowa, glebokosc + 1, licznik)
+      pliki += pobierz_kafle(cwiartka, obszar, od_nowa, glebokosc + 1, licznik,
+                             warstwa, katalog)
     return pliki
   if not razem:
     return []
 
-  os.makedirs(KATALOG_STRON, exist_ok=True)
+  os.makedirs(katalog, exist_ok=True)
   start = time.time()
-  tresc = pobierz(adres(filtr, count=str(NA_STRONE)),
+  tresc = pobierz(adres(filtr, warstwa, count=str(NA_STRONE)),
                   "kafel {:.0f} {:.0f}".format(minx, miny))
   dopasowanie = re.search(rb'numberReturned="(\d+)"', tresc)
   zwrocone = int(dopasowanie.group(1)) if dopasowanie else 0

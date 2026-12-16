@@ -515,7 +515,8 @@ def dzialki_ze_strefami(wariant, warstwy):
     zasieg = warstwy["korytarz"]
   wybrane["odleglosc_m"] = shapely.distance(wybrane.geometry.values, zasieg).round(1)
   pola = wybrane["pow_m2"].astype(float)
-  zajete = shapely.area(shapely.intersection(wybrane.geometry.values, zasieg))
+  zajete = shapely.area(shapely.intersection(wybrane.geometry.values,
+                                             zasieg_zajecia(warstwy)))
   wybrane["udzial_proc"] = [round(100 * z / p, 1) if p else 0.0
                             for z, p in zip(zajete, pola)]
   return wybrane
@@ -581,7 +582,7 @@ def miary_terenu(wariant, warstwy):
     zasieg = korytarz
   wynik = {}
 
-  trafione = zajete_dzialki(wariant, zasieg)
+  trafione = zajete_dzialki(wariant, zasieg_zajecia(warstwy))
   if trafione is not None and len(trafione):
     wynik["zajęte [ha]"] = round(trafione["zajete_m2"].sum() / 10000, 1)
     wynik["działki zabudowane"] = int(trafione["zabudowana"].sum())
@@ -789,19 +790,30 @@ def zapisz_liste_dzialek():
   jedyny dokument, w ktorym moze sie odnalezc."""
   L = ["# Działki do zajęcia pod planowaną drogę S7", "", naglowek_wydania(), ""]
   L.append("> **To wyliczenie, nie oficjalna lista wywłaszczeń.** Zestawienie powstało")
-  L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi —")
-  L.append("> obrys zajęcia terenu nie został opublikowany. To nie jest decyzja")
-  L.append("> administracyjna ani zapowiedź wywłaszczenia konkretnej działki.")
-  L.append(">")
-  L.append("> Udział zajęcia liczony jest z powierzchni ewidencyjnej działki. Granice")
-  L.append("> działek pochodzą z materiałów STEŚ, a nie wprost z ewidencji, więc przy")
-  L.append("> małych udziałach różnica rzędu ułamka procenta jest w granicach błędu.")
-  L.append(">")
-  L.append("> Zajęcie obejmuje ślad drogi razem z pasem nad tunelem i z łącznicami")
-  L.append("> węzłów. Łącznice materiały rysują samą kreską, więc ich szerokość jest")
-  L.append("> przyjęta (8 m od osi) — przy działkach tykanych tylko przez węzeł udział")
-  L.append("> zajęcia jest z tego powodu mniej pewny niż przy trasie głównej.")
-  L.append(">")
+  if wydanie_z_arkuszy():
+    L.append("> z materiałów konsultacji społecznych: zajęcie to część działki w pasie")
+    L.append("> 80 m odcinków naziemnych, narysowanym przez GDDKiA na arkuszach")
+    L.append("> 1:10 000. Pas jest szerszy od terenu, który droga faktycznie zajmie,")
+    L.append("> więc liczby i udziały są **górnym oszacowaniem**. To nie jest decyzja")
+    L.append("> administracyjna ani zapowiedź wywłaszczenia konkretnej działki.")
+    L.append(">")
+    L.append("> Działki pochodzą z ewidencji gruntów (EGiB, GUGiK). Działek nad tunelem")
+    L.append("> nie ma na liście: tunele mają 2–10 km i będą najpewniej drążone.")
+    L.append(">")
+  else:
+    L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi —")
+    L.append("> obrys zajęcia terenu nie został opublikowany. To nie jest decyzja")
+    L.append("> administracyjna ani zapowiedź wywłaszczenia konkretnej działki.")
+    L.append(">")
+    L.append("> Udział zajęcia liczony jest z powierzchni ewidencyjnej działki. Granice")
+    L.append("> działek pochodzą z materiałów STEŚ, a nie wprost z ewidencji, więc przy")
+    L.append("> małych udziałach różnica rzędu ułamka procenta jest w granicach błędu.")
+    L.append(">")
+    L.append("> Zajęcie obejmuje ślad drogi razem z pasem nad tunelem i z łącznicami")
+    L.append("> węzłów. Łącznice materiały rysują samą kreską, więc ich szerokość jest")
+    L.append("> przyjęta (8 m od osi) — przy działkach tykanych tylko przez węzeł udział")
+    L.append("> zajęcia jest z tego powodu mniej pewny niż przy trasie głównej.")
+    L.append(">")
   L.append("> Metoda i kontrole: README.md w repozytorium")
   L.append("> <https://github.com/lechup/stop-s7>")
   L.append("")
@@ -909,7 +921,7 @@ def przelicz_miary(warianty=None, postep=print):
 
     # Listy dzialek ida z tej samej definicji zajecia, wiec odswiezamy je razem
     # z liczbami — inaczej dzialki.md mowiloby co innego niz podsumowanie.
-    zajete = zajete_dzialki(wariant, warstwy["zasieg"])
+    zajete = zajete_dzialki(wariant, zasieg_zajecia(warstwy))
     if zajete is not None and len(zajete):
       zajete.drop(columns="geometry").to_csv(
           os.path.join(wersje.katalog_wynikow(), "wariant-{}-dzialki.csv".format(wariant)),
@@ -958,7 +970,7 @@ def generate(warianty=None, zapisz_slad=True, postep=print):
         columns="_klucz")
     rozbiorka.drop(columns="geometry").to_csv(podstawa + "-rozbiorka.csv", index=False)
 
-    zajete = zajete_dzialki(wariant, warstwy.get("zasieg") or warstwy["korytarz"])
+    zajete = zajete_dzialki(wariant, zasieg_zajecia(warstwy))
     if zajete is not None and len(zajete):
       zajete.drop(columns="geometry").to_csv(
           podstawa + "-dzialki.csv", index=False)
@@ -1101,6 +1113,22 @@ def strefy_rozbiorki():
   if wydanie_z_arkuszy():
     return [W_SLADZIE, W_LACZNICACH]
   return [W_SLADZIE, NAD_TUNELEM, W_LACZNICACH]
+
+
+def zasieg_zajecia(warstwy):
+  """Teren, ktory zajmuje dzialki: caly zasieg drogi (slad, pas nad tunelem,
+  lacznice), a w wydaniu z arkuszy bez pasa nad tunelem — tam tunel jest
+  najpewniej drazony i dzialka nad nim zostaje (patrz strefy_rozbiorki).
+  Odleglosci i tereny wrazliwe licza sie dalej od calego zasiegu."""
+  zasieg = warstwy.get("zasieg")
+  if zasieg is None:
+    zasieg = warstwy["korytarz"]
+  if NAD_TUNELEM in strefy_rozbiorki() or warstwy.get("powierzchnia") is None:
+    return zasieg
+  czesci = [warstwy["powierzchnia"]]
+  if warstwy.get("lacznice") is not None:
+    czesci.append(warstwy["lacznice"])
+  return shapely.union_all(czesci)
 
 
 def braki_sladu(nazwy):

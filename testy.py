@@ -105,6 +105,34 @@ def dane_json(nazwa):
     return json.load(f)
 
 
+def indeks_json(nazwa):
+  """Wspolny dla wszystkich wydan indeks wyszukiwarki (docs/dane/*-index.json)."""
+  sciezka = os.path.join(DANE, nazwa)
+  if not os.path.exists(sciezka):
+    raise Pominiete("brak {} — uruchom eksport_web.py".format(sciezka))
+  with open(sciezka, encoding="utf-8") as f:
+    return json.load(f)
+
+
+def numer_w_indeksie(indeks):
+  """Pozycja biezacego wydania w wierszach wspolnego indeksu."""
+  numery = [i for i, w in enumerate(indeks["wydania"]) if w["id"] == wydanie()]
+  assert numery, "wydania {} nie ma w indeksie".format(wydanie())
+  return numery[0]
+
+
+def wpis_wydania():
+  return next((w for w in spis_wydan()["wersje"] if w["id"] == wydanie()), {})
+
+
+def strefy_zajecia():
+  """Strefy, w ktorych dzialka jest zajeta — jak functions.strefy_rozbiorki:
+  w wydaniu z arkuszy GDDKiA pas nad tunelem dzialki nie zabiera."""
+  if wpis_wydania().get("metoda") == "korytarz":
+    return {"w śladzie", "w łącznicach"}
+  return {"w śladzie", "nad tunelem", "w łącznicach"}
+
+
 def warianty_z_danymi():
   nazwy = sorted(os.path.basename(p)[len("wariant-"):-len("-dzialki.geojson")]
                  for p in glob.glob(os.path.join(dane_wydania(),
@@ -116,24 +144,22 @@ def warianty_z_danymi():
 
 
 def pomin_bez_dzialek():
-  """Wydanie odczytane z arkuszy GDDKiA (metoda "korytarz") nie ma dzialek."""
-  wpis = next((w for w in spis_wydan()["wersje"] if w["id"] == wydanie()), {})
-  if wpis.get("metoda") == "korytarz":
+  """Wydanie bez warstwy dzialek ma w spisie "dzialki": false."""
+  if wpis_wydania().get("dzialki") is False:
     raise Pominiete("wydanie {} bez warstwy dzialek".format(wydanie()))
 
 
 def wydanie_z_dzialkami():
   """Najnowsze wydanie z warstwa dzialek — na nim ida testy dzialek w przegladarce."""
   for wpis in sorted(spis_wydan()["wersje"], key=lambda w: w["id"], reverse=True):
-    if wpis.get("metoda") != "korytarz":
+    if wpis.get("dzialki") is not False:
       return wpis["id"]
   raise Pominiete("zadne wydanie nie ma dzialek")
 
 
 def na_wydaniu_z_dzialkami(test):
   """Test w przegladarce sprawdzajacy dzialki. Domyslne wydanie moze ich nie
-  miec (2026.12.11 odczytane z arkuszy), wiec main() otwiera strone na
-  najnowszym wydaniu, ktore je ma."""
+  miec, wiec main() otwiera strone na najnowszym wydaniu, ktore je ma."""
   test.z_dzialkami = True
   return test
 
@@ -338,10 +364,10 @@ def test_dzialki_zabudowane_zgodne_z_raportem():
   raport = wiersze_podsumowania()
   for wariant in warianty_z_danymi():
     warstwa = dane_json("wariant-{}-dzialki.geojson".format(wariant))
-    przy_drodze = {"w śladzie", "nad tunelem", "w łącznicach"}
+    zajete = strefy_zajecia()
     zabudowane = sum(1 for o in warstwa["features"]
                      if o["properties"]["zab"]
-                     and o["properties"]["strefa"] in przy_drodze)
+                     and o["properties"]["strefa"] in zajete)
     assert zabudowane == int(raport[wariant]["działki zabudowane"]), (
         "wariant {}: mapa {} zabudowanych, raport {}".format(
             wariant, zabudowane, raport[wariant]["działki zabudowane"]))
@@ -355,8 +381,7 @@ def test_strefy_dzialek_w_miarach():
   raport = wiersze_podsumowania()
   assert miary.get("dzialki_w_strefach"), "miary.json bez stref dzialek"
   for wariant, strefy in miary["dzialki_w_strefach"].items():
-    przy_drodze = sum(strefy.get(s, 0)
-                      for s in ("w śladzie", "nad tunelem", "w łącznicach"))
+    przy_drodze = sum(strefy.get(s, 0) for s in strefy_zajecia())
     assert przy_drodze == int(raport[wariant]["działki"]), (
         "wariant {}: strefy przy drodze sumuja sie do {}, a raport ma {}".format(
             wariant, przy_drodze, raport[wariant]["działki"]))
@@ -369,12 +394,13 @@ def test_strefy_dzialek_w_miarach():
 @dla_kazdego_wydania
 def test_indeks_adresow_zgodny_z_raportem():
   """Kody stref w indeksie wyszukiwarki kontra kolumny podsumowania."""
-  indeks = dane_json("adresy-index.json")
+  indeks = indeks_json("adresy-index.json")
+  n = numer_w_indeksie(indeks)
   raport = wiersze_podsumowania()
   kody = {"w śladzie": 1, "nad tunelem": 2, "w łącznicach": 3}
-  for numer, wariant in enumerate(indeks["warianty"]):
+  for numer, wariant in enumerate(indeks["wydania"][n]["warianty"]):
     for nazwa, kod in kody.items():
-      w_indeksie = sum(1 for w in indeks["adresy"] if w[6][numer][1] == kod)
+      w_indeksie = sum(1 for w in indeks["adresy"] if w[6][n][numer][1] == kod)
       assert w_indeksie == int(raport[wariant][nazwa]), (
           "wariant {}: indeks ma {} adresow '{}', raport {}".format(
               wariant, w_indeksie, nazwa, raport[wariant][nazwa]))
@@ -405,7 +431,8 @@ def test_warstwy_terenowe_maja_czym_sie_przedstawic():
 def test_json_bez_nan():
   """NaN jest legalny w Pythonie, ale JSON.parse go odrzuca — cala mapa pada."""
   for sciezka in glob.glob(os.path.join(dane_wydania(), "*.json")) + \
-                 glob.glob(os.path.join(dane_wydania(), "*.geojson")) + [SPIS]:
+                 glob.glob(os.path.join(dane_wydania(), "*.geojson")) + \
+                 glob.glob(os.path.join(DANE, "*.json")):
     surowy = tresc(sciezka)
     for zakazane in ("NaN", "Infinity"):
       assert zakazane not in surowy, "{} zawiera {}".format(
@@ -418,29 +445,61 @@ def test_warianty_wydania_spojne():
 
   Strona buduje przyciski ze spisu, a kolumny tabelki adresu bierze z indeksu
   po pozycji — rozjazd znaczylby wynik jednego wariantu podpisany innym."""
-  wpis = next(w for w in spis_wydan()["wersje"] if w["id"] == wydanie())
+  wpis = wpis_wydania()
   # Nazwy wariantow bywaja dluzsze niz jedna litera (W9, W12, W14).
   pliki = sorted((os.path.basename(p)[len("wariant-"):-len(".geojson")]
                   for p in glob.glob(os.path.join(dane_wydania(), "wariant-*.geojson"))
                   if not p.endswith("-dzialki.geojson")), key=klucz_wariantu)
   assert wpis["warianty"] == pliki, "spis {}, pliki {}".format(wpis["warianty"], pliki)
-  assert dane_json("adresy-index.json")["warianty"] == pliki, "indeks adresow"
-  assert dane_json("dzialki-index.json")["warianty"] == pliki, "indeks dzialek"
+  for nazwa in ("adresy-index.json", "dzialki-index.json"):
+    indeks = indeks_json(nazwa)
+    assert indeks["wydania"][numer_w_indeksie(indeks)]["warianty"] == pliki, nazwa
   assert sorted(dane_json("miary.json")["warianty"], key=klucz_wariantu) == pliki, "miary"
 
 
 @dla_kazdego_wydania
 def test_indeks_dzialek_ma_spojne_wpisy():
-  """Wiersz indeksu: teryt, obreb, nr, gmina, powierzchnia, lon, lat, wartosci, km."""
+  """Wiersz indeksu: teryt, obreb, nr, gmina, powierzchnia, lon, lat, wartosci
+  i kilometraz — te dwa ostatnie jako listy, po jednym slowniku na wydanie."""
   pomin_bez_dzialek()
-  indeks = dane_json("dzialki-index.json")
+  indeks = indeks_json("dzialki-index.json")
   assert indeks["dzialki"], "pusty indeks dzialek"
-  warianty = set(indeks["warianty"])
-  for wiersz in indeks["dzialki"][:2000]:
+  n = numer_w_indeksie(indeks)
+  warianty = set(indeks["wydania"][n]["warianty"])
+  z_wydania = [w for w in indeks["dzialki"] if w[7][n]]
+  assert z_wydania, "w indeksie nie ma dzialek wydania {}".format(wydanie())
+  for wiersz in z_wydania[:2000]:
     assert len(wiersz) == 9, "zly rozmiar wiersza: {}".format(len(wiersz))
-    assert set(wiersz[7]) <= warianty, "nieznany wariant w {}".format(wiersz[0])
+    assert len(wiersz[7]) == len(wiersz[8]) == len(indeks["wydania"]), (
+        "{}: wartosci nie na kazde wydanie".format(wiersz[0]))
+    assert set(wiersz[7][n]) <= warianty, "nieznany wariant w {}".format(wiersz[0])
     assert 14 < wiersz[5] < 25 and 48 < wiersz[6] < 55, (
         "wspolrzedne poza Polska: {}".format(wiersz[:7]))
+
+
+def test_indeksy_obejmuja_wszystkie_wydania():
+  """Wyszukiwarka ma jeden indeks na wszystkie wydania, w kolejnosci spisu.
+
+  Zgloszone jako blad: przy indeksie na wydanie adres przy trasie z 2025 nie
+  znajdowal sie na stronie z wydaniem z 2026 — wyszukiwarka twierdzila, ze
+  lezy dalej niz 500 m od wszystkich wariantow."""
+  spis = [(w["id"], w["warianty"]) for w in spis_wydan()["wersje"]]
+  for nazwa, klucz in (("adresy-index.json", "adresy"), ("dzialki-index.json", "dzialki")):
+    indeks = indeks_json(nazwa)
+    assert [(w["id"], w["warianty"]) for w in indeks["wydania"]] == spis, (
+        "{}: wydania {}, spis {}".format(nazwa, indeks["wydania"], spis))
+    for wiersz in indeks[klucz][:3000]:
+      assert len(wiersz[-2]) == len(wiersz[-1]) == len(spis), (
+          "{}: wiersz bez pomiarow kazdego wydania: {}".format(nazwa, wiersz[:3]))
+  # Kazde wydanie ma w indeksie adresy, ktorych inne nie maja w 200 m —
+  # inaczej to wspolny indeks nie bylby potrzebny, a test by nic nie mowil.
+  adresy = indeks_json("adresy-index.json")["adresy"]
+  blisko = lambda w, n: any(kod for _odl, kod in w[6][n])
+  for n, (wersja, _warianty) in enumerate(spis):
+    tylko_tu = sum(1 for w in adresy if blisko(w, n) and
+                   not any(blisko(w, m) for m in range(len(spis)) if m != n))
+    assert tylko_tu or len(spis) == 1, (
+        "zaden adres nie lezy w 200 m tylko od wydania {}".format(wersja))
 
 
 def test_spis_wydan():
@@ -458,10 +517,12 @@ def test_spis_wydan():
   katalogi = sorted(os.path.basename(p)[len("stes-"):]
                     for p in glob.glob(os.path.join(DANE, "stes-*")))
   assert sorted(wersje) == katalogi, "spis {}, katalogi {}".format(wersje, katalogi)
-  # Plaskie pliki w docs/dane/ to pozostalosc sprzed podzialu na wydania —
-  # strona ich nie czyta, a ktos moglby je wziac za aktualne.
+  # Inne plaskie pliki w docs/dane/ to pozostalosc sprzed podzialu na wydania
+  # — strona ich nie czyta, a ktos moglby je wziac za aktualne. Wspolne dla
+  # wydan sa tylko spis i indeksy wyszukiwarek.
+  wspolne = {"wersje.json", "adresy-index.json", "dzialki-index.json"}
   luzem = [os.path.basename(p) for p in glob.glob(os.path.join(DANE, "*"))
-           if os.path.isfile(p) and p != SPIS]
+           if os.path.isfile(p) and os.path.basename(p) not in wspolne]
   assert not luzem, "pliki poza katalogami wydan: {}".format(luzem)
 
 
@@ -686,6 +747,56 @@ setTimeout(() => {
                             ("teryt", "32/2"), ("obreb_dwuwyrazowy", "1210/1")):
     assert wynik[forma].startswith("dz. " + oczekiwane), (
         "zapytanie w formie '{}' dalo: {}".format(forma, wynik[forma]))
+
+
+def test_przegladarka_adres_z_innego_wydania():
+  """Adres przy trasie z innego wydania znajduje sie tez na domyslnym.
+
+  Zgloszone jako blad: indeks byl osobny dla kazdego wydania, wiec na stronie
+  z wydaniem z 2026 adres przy trasie z 2025 nie znajdowal sie wcale, a
+  wyszukiwarka twierdzila, ze lezy dalej niz 500 m od wszystkich wariantow.
+  Tabelka ma pokazac oba wydania, aktywne najpierw."""
+  indeks = indeks_json("adresy-index.json")
+  if len(indeks["wydania"]) < 2:
+    raise Pominiete("jedno wydanie — nie ma czego sprawdzac")
+  n = numer_w_indeksie(indeks)
+  nazwy = {}
+  for w in indeks["adresy"]:
+    klucz = ((w[0] or w[2]) + " " + w[1]).lower()
+    nazwy[klucz] = nazwy.get(klucz, 0) + 1
+  # Adres w sladzie ktoregos wariantu INNEGO wydania, a poza 200 m od
+  # wszystkich wariantow biezacego; nazwa z numerem jednoznaczna.
+  wiersz = next((w for w in indeks["adresy"]
+                 if all(kod == 0 for _odl, kod in w[6][n])
+                 and any(kod == 1 for m, pomiary in enumerate(w[6]) if m != n
+                         for _odl, kod in pomiary)
+                 and nazwy[((w[0] or w[2]) + " " + w[1]).lower()] == 1), None)
+  assert wiersz, "brak adresu w sladzie tylko innego wydania"
+  zapytanie = (wiersz[0] or wiersz[2]) + " " + wiersz[1]
+  wynik = _w_przegladarce("""
+setTimeout(() => {
+  const W = okno();
+  const pole = dok().getElementById("szukaj");
+  pole.value = %s;
+  pole.dispatchEvent(new W.Event("input", { bubbles: true }));
+}, 3000);
+setTimeout(() => {
+  const t = dok().querySelector("#wyniki .trafienie");
+  if (!t) { zglos({ tabela: "BRAK: " + dok().getElementById("wyniki").textContent }); return; }
+  t.click();
+  setTimeout(() => {
+    const tabela = dok().querySelector("#wyniki .strefy");
+    zglos({ tabela: tabela ? tabela.textContent.replace(/\\s+/g, " ") : "BRAK TABELI",
+            wydania: [...dok().querySelectorAll("#wyniki tr.wydanie")].map(w => w.textContent) });
+  }, 800);
+}, 7000);""" % json.dumps(zapytanie), sekundy=30)
+  assert "BRAK" not in wynik["tabela"], "nie znalazl {}: {}".format(zapytanie, wynik["tabela"])
+  assert "w śladzie" in wynik["tabela"], (
+      "{}: tabelka bez strefy z innego wydania: {}".format(zapytanie, wynik["tabela"]))
+  assert len(wynik["wydania"]) == len(indeks["wydania"]), (
+      "tabelka ma wydania {}".format(wynik["wydania"]))
+  assert "(na mapie)" in wynik["wydania"][0], (
+      "aktywne wydanie nie idzie pierwsze: {}".format(wynik["wydania"]))
 
 
 def test_przegladarka_kazda_warstwa_ma_styl_i_opis():

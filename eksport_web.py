@@ -9,16 +9,23 @@ Kazde wydanie STES dostaje wlasny katalog docs/dane/stes-RRRR.MM.DD/:
   wariant-X.geojson          — korytarz, budynki i adresy jednego wariantu,
                                rozroznione polem "warstwa"
   wariant-X-dzialki.geojson  — dzialki do 200 m od drogi, wczytywane leniwie
+  miary.json                 — miary terenowe do panelu
+  wydanie.json               — warianty wydania i jego cechy (metoda, dzialki)
+
+a wspolne dla wszystkich wydan sa:
+
+  wersje.json                — spis wydan dla strony; najnowsze jest domyslne
   adresy-index.json          — indeks do wyszukiwarki: dla kazdego adresu
                                odleglosc i strefa we WSZYSTKICH wariantach
+                               WSZYSTKICH wydan
   dzialki-index.json         — to samo dla dzialek
-  miary.json                 — miary terenowe do panelu
 
-a docs/dane/wersje.json spisuje wydania dla strony; najnowsze jest domyslne.
-
-Indeks jest osobny, bo warstwa "adresy" kazdego wariantu obejmuje tylko jego
+Indeksy sa osobne, bo warstwa "adresy" kazdego wariantu obejmuje tylko jego
 wlasne otoczenie — zeby odpowiedziec "jak to wyglada u mnie we wszystkich
-wariantach", trzeba policzyc kazdy adres wzgledem kazdego korytarza.
+wariantach", trzeba policzyc kazdy adres wzgledem kazdego korytarza. Wspolne
+dla wydan, bo nowe trasy biegna gdzie indziej niz stare: przy indeksie na
+wydanie wyszukiwarka na najnowszym nie znajdowala 13 tys. adresow przy
+trasach z 2025 i twierdzila, ze leza dalej niz 500 m od wszystkich wariantow.
 
 Uruchomienie:
     .venv/bin/python eksport_web.py                   # wszystkie policzone wydania
@@ -31,6 +38,7 @@ import json
 import os
 
 import geopandas as gpd
+import numpy as np
 import shapely
 
 import consts
@@ -344,36 +352,57 @@ def dopisz_kilometraz(geometrie, wariant, wartosci, w_zasiegu):
     wartosci[indeksy[pozycja]] = str(etykieta)
 
 
-def indeks_dzialek(korytarze, postep=print):
-  """Dzialki w promieniu PROMIEN_INDEKSU od ktoregokolwiek korytarza.
+# Wartosc w indeksie dzialek dla dzialki nad tunelem, ktora sie nie liczy do
+# zajecia (wydanie z arkuszy GDDKiA, patrz functions.strefy_rozbiorki).
+NAD_TUNELEM_BEZ_ZAJECIA = "t"
+
+
+def wartosc_dzialki(geometria, odleglosc, zajecie, pole):
+  """Jedna liczba na dzialke i wariant — kodowanie opisane w indeks_dzialek."""
+  if odleglosc > 0:
+    # Ponizej pol metra round dawal 0, czyli w tym kodowaniu "zajeta (<1%)".
+    return -max(1, round(odleglosc))
+  if not shapely.intersects(geometria, zajecie):
+    return NAD_TUNELEM_BEZ_ZAJECIA
+  zajete = shapely.area(shapely.intersection(geometria, zajecie))
+  return round(100 * zajete / pole) if pole else 0
+
+
+def indeks_dzialek(drogi, geometrie, postep=print):
+  """Dzialki biezacego wydania w promieniu PROMIEN_INDEKSU od ktoregokolwiek
+  wariantu: teryt -> [obreb, nr, gmina, pole, lon, lat, {wariant: wartosc},
+  {wariant: km}]. Do "geometrie" dopisuje obrysy (teryt -> wielobok), ktorych
+  jeszcze tam nie ma.
 
   Zasieg jest szerszy niz samo przeciecie z rozmyslu: dzialka bez zabudowy nie
   ma adresu, wiec jej wlasciciel nie znajdzie sie w wyszukiwarce adresow i bez
   tego nie mialby zadnego sposobu, zeby cokolwiek sprawdzic.
 
   Wartosc na wariant kodujemy jedna liczba, zeby indeks nie spuchl:
-    dodatnia  — procent dzialki zajety przez korytarz,
-    zero      — korytarz ja tyka, ale ponizej 1%,
-    ujemna    — odleglosc od korytarza w metrach.
+    dodatnia  — procent dzialki zajety przez droge,
+    zero      — droga ja tyka, ale ponizej 1%,
+    ujemna    — odleglosc od drogi w metrach,
+    "t"       — lezy nad tunelem, ktory jej nie zajmuje (wydanie z arkuszy).
   """
   import geopandas as gpd
   zebrane = {}
-  for wariant, korytarz in korytarze.items():
-    # Wydania odczytane z arkuszy GDDKiA (2026.12.11) dzialek nie maja.
+  for wariant, warstwy in drogi.items():
     gdf = functions.wczytaj_dzialki(wariant)
     if gdf is None:
       continue
+    zasieg = warstwy["zasieg"]
+    zajecie = functions.zasieg_zajecia(warstwy)
 
-    obszar = shapely.buffer(korytarz, PROMIEN_INDEKSU)
+    obszar = shapely.buffer(zasieg, PROMIEN_INDEKSU)
     bliskie = gdf.iloc[sorted(set(
         gdf.sindex.query(obszar, predicate="intersects")))].copy()
     if bliskie.empty:
       continue
 
-    # Odleglosc liczymy do czesci korytarza, nie do calosci — drzewo STR odsiewa
+    # Odleglosc liczymy do czesci drogi, nie do calosci — drzewo STR odsiewa
     # wtedy dalekie czesci zamiast porownywac kazda dzialke z cala geometria.
     czesci = gpd.GeoDataFrame(
-        geometry=list(shapely.get_parts(korytarz)), crs=consts.CRS_METRYCZNY)
+        geometry=list(shapely.get_parts(zasieg)), crs=consts.CRS_METRYCZNY)
     pary = gpd.sjoin_nearest(bliskie, czesci, distance_col="_odl", how="inner")
     pary = pary.sort_values("_odl").groupby(level=0).first()
     bliskie["_odl"] = pary["_odl"].reindex(bliskie.index)
@@ -386,12 +415,9 @@ def indeks_dzialek(korytarze, postep=print):
                            crs=consts.CRS_METRYCZNY).to_crs(4326)
     for pozycja, ((_, rekord), punkt) in enumerate(zip(bliskie.iterrows(), srodki)):
       pole = float(rekord.get("pow_m2") or 0)
-      odleglosc = float(rekord["_odl"] or 0)
-      if odleglosc > 0:
-        wartosc = -round(odleglosc)
-      else:
-        zajete = shapely.area(shapely.intersection(rekord.geometry, korytarz))
-        wartosc = round(100 * zajete / pole) if pole else 0
+      wartosc = wartosc_dzialki(rekord.geometry, float(rekord["_odl"] or 0),
+                                zajecie, pole)
+      geometrie.setdefault(rekord.get("teryt") or "", rekord.geometry)
       wpis = zebrane.setdefault(rekord.get("teryt") or "", [
           tekst(rekord.get("obreb")),
           tekst(rekord.get("nr_dzialki")),
@@ -450,143 +476,196 @@ def strefa_kod(od_drogi, od_powierzchni, od_korytarza, od_lacznic):
       int(nazwa.split("-")[1].split()[0]))
 
 
-def indeks_adresow(korytarze, powierzchnie, lacznice):
-  """Adresy w promieniu PROMIEN_INDEKSU od ktoregokolwiek wariantu.
-
-  Zasieg obejmuje takze lacznice wezlow — dom moze lezec 800 m od trasy
-  glownej i 50 m od slimaka, a wtedy interesuje go wlasnie slimak."""
-  drogi = list(korytarze.values()) + [g for g in lacznice.values()
-                                      if g is not None]
-  unia = shapely.union_all(drogi)
-  obszar = shapely.buffer(unia, PROMIEN_INDEKSU)
-  adresy = functions.wczytaj_adresy(obszar)
-  trafienia = sorted(set(adresy.sindex.query(obszar, predicate="contains")))
-  adresy = adresy.iloc[trafienia]
-  wgs = adresy.to_crs(4326)
-
-  wiersze = []
-  punkty = []
-  for (_, rekord), punkt_wgs in zip(adresy.iterrows(), wgs.geometry):
-    punkt = rekord.geometry
-    punkty.append(punkt)
-    pomiary = []
-    for wariant in korytarze:
-      od_korytarza = shapely.distance(punkt, korytarze[wariant])
-      powierzchnia = powierzchnie.get(wariant)
-      od_powierzchni = (shapely.distance(punkt, powierzchnia)
-                        if powierzchnia is not None else None)
-      pas = lacznice.get(wariant)
-      od_lacznic = shapely.distance(punkt, pas) if pas is not None else None
-      od_drogi = (od_korytarza if od_lacznic is None
-                  else min(od_korytarza, od_lacznic))
-      pomiary.append([round(od_drogi),
-                      strefa_kod(od_drogi, od_powierzchni, od_korytarza,
-                                 od_lacznic)])
-    wiersze.append([
-        tekst(rekord.get("NAZWA_ULC")),
-        tekst(rekord.get("NUMER_PORZ")),
-        tekst(rekord.get("NAZWA_MSC")),
-        tekst(rekord.get("KOD_POCZT")),
-        round(punkt_wgs.x, MIEJSC),
-        round(punkt_wgs.y, MIEJSC),
-        pomiary,
-        {},
-    ])
-
-  # Kilometraz liczymy hurtem na wariant: 14 tys. adresow razy szesc wariantow
-  # to za duzo, zeby pytac o kazdy obiekt osobno.
-  for numer, wariant in enumerate(korytarze):
-    w_zasiegu = [wiersz[6][numer][0] <= PROMIEN_KILOMETRAZU
-                 for wiersz in wiersze]
-    etykiety = [None] * len(wiersze)
-    dopisz_kilometraz(punkty, wariant, etykiety, w_zasiegu)
-    for wiersz, etykieta in zip(wiersze, etykiety):
+def pomiary_adresow(punkty, drogi):
+  """Dla kazdego punktu: [[odleglosc, kod strefy] na wariant] i {wariant: km}
+  w biezacym wydaniu. Zasieg obejmuje takze lacznice wezlow — dom moze lezec
+  800 m od trasy glownej i 50 m od slimaka, a wtedy interesuje go slimak."""
+  tablica = np.array(punkty, dtype=object)
+  pomiary = [[] for _ in punkty]
+  kilometraze = [{} for _ in punkty]
+  for wariant, warstwy in drogi.items():
+    od_korytarza = shapely.distance(tablica, warstwy["korytarz"])
+    powierzchnia = warstwy.get("powierzchnia")
+    od_powierzchni = (shapely.distance(tablica, powierzchnia)
+                      if powierzchnia is not None else [None] * len(punkty))
+    pas = warstwy.get("lacznice")
+    od_lacznic = (shapely.distance(tablica, pas) if pas is not None
+                  else [None] * len(punkty))
+    od_drogi = []
+    for i in range(len(punkty)):
+      odl = (od_korytarza[i] if od_lacznic[i] is None
+             else min(od_korytarza[i], od_lacznic[i]))
+      od_drogi.append(odl)
+      pomiary[i].append([round(odl), strefa_kod(odl, od_powierzchni[i],
+                                                od_korytarza[i], od_lacznic[i])])
+    # Kilometraz hurtem na wariant: kilkanascie tysiecy adresow razy kilka
+    # wariantow to za duzo, zeby pytac o kazdy obiekt osobno.
+    etykiety = [None] * len(punkty)
+    dopisz_kilometraz(punkty, wariant, etykiety,
+                      [round(o) <= PROMIEN_KILOMETRAZU for o in od_drogi])
+    for i, etykieta in enumerate(etykiety):
       if etykieta:
-        wiersz[7][wariant] = etykieta
-  return wiersze
+        kilometraze[i][wariant] = etykieta
+  return pomiary, kilometraze
+
+
+def zapisz_indeks_adresow(wydania, postep=print):
+  """docs/dane/adresy-index.json — adresy w promieniu PROMIEN_INDEKSU od
+  ktoregokolwiek wariantu ktoregokolwiek wydania, z pomiarami dla kazdego
+  wydania (wiersz[6] i wiersz[7] to listy w kolejnosci "wydania")."""
+  obszar = shapely.union_all([shapely.buffer(w["zasieg"], PROMIEN_INDEKSU)
+                              for _, drogi in wydania for w in drogi.values()])
+  adresy = functions.wczytaj_adresy(obszar)
+  adresy = adresy.iloc[sorted(set(adresy.sindex.query(obszar, predicate="contains")))]
+  wgs = adresy.to_crs(4326)
+  punkty = list(adresy.geometry.values)
+  wiersze = [[tekst(r.get("NAZWA_ULC")), tekst(r.get("NUMER_PORZ")),
+              tekst(r.get("NAZWA_MSC")), tekst(r.get("KOD_POCZT")),
+              round(p.x, MIEJSC), round(p.y, MIEJSC), [], []]
+             for (_, r), p in zip(adresy.iterrows(), wgs.geometry)]
+  for wersja, drogi in wydania:
+    wersje.ustaw(wersja)
+    pomiary, kilometraze = pomiary_adresow(punkty, drogi)
+    for wiersz, pomiar, km in zip(wiersze, pomiary, kilometraze):
+      wiersz[6].append(pomiar)
+      wiersz[7].append(km)
+  rozmiar = zapisz_json(os.path.join(wersje.STRONA, "adresy-index.json"), {
+      "wydania": [{"id": w, "warianty": list(d)} for w, d in wydania],
+      "progi": consts.STREFY, "promien": PROMIEN_INDEKSU, "adresy": wiersze})
+  postep("  {} adresow, {:.0f} kB".format(len(wiersze), rozmiar / 1024))
+  return rozmiar
+
+
+def zapisz_indeks_dzialek(wydania, postep=print):
+  """docs/dane/dzialki-index.json — dzialki wszystkich wydan razem, po TERYT.
+  Opis dzialki (obreb, numer, pole, polozenie) z najnowszego wydania, ktore ja
+  ma; wartosci i kilometraz to listy w kolejnosci "wydania"."""
+  zebrane, geometrie = {}, {}
+  for n, (wersja, drogi) in enumerate(wydania):
+    wersje.ustaw(wersja)
+    postep("  wydanie {}:".format(wersja))
+    for teryt, wpis in indeks_dzialek(drogi, geometrie, postep).items():
+      cel = zebrane.setdefault(teryt, wpis[:6] + [[{} for _ in wydania],
+                                                  [{} for _ in wydania]])
+      cel[6][n] = wpis[6]
+      cel[7][n] = wpis[7]
+
+  # Dzialki jednego wydania, ktorych nie ma w danych drugiego: warstwa dzialek
+  # STES 2025 siega 300-500 m od trasy, a EGiB pobieramy do 500 m od nowej.
+  # Bez tego dzialka 400 m od wariantu z 2025 dostawalaby "ponad 500 m".
+  teryty = sorted(geometrie)
+  obrysy = gpd.GeoSeries([geometrie[t] for t in teryty], crs=consts.CRS_METRYCZNY)
+  for n, (wersja, drogi) in enumerate(wydania):
+    wersje.ustaw(wersja)
+    dopisane = 0
+    for wariant, warstwy in drogi.items():
+      zasieg = warstwy["zasieg"]
+      zajecie = functions.zasieg_zajecia(warstwy)
+      blisko = obrysy.sindex.query(shapely.buffer(zasieg, PROMIEN_INDEKSU),
+                                   predicate="intersects")
+      brak = [int(i) for i in sorted(set(blisko))
+              if wariant not in zebrane[teryty[i]][6][n]]
+      if not brak:
+        continue
+      odleglosci = shapely.distance(obrysy.values[brak], zasieg)
+      kilometraze = [None] * len(brak)
+      dopisz_kilometraz([obrysy.values[i] for i in brak], wariant, kilometraze,
+                        [round(o) <= PROMIEN_KILOMETRAZU for o in odleglosci])
+      for i, odleglosc, km in zip(brak, odleglosci, kilometraze):
+        if odleglosc > PROMIEN_INDEKSU:
+          continue
+        wpis = zebrane[teryty[i]]
+        wpis[6][n][wariant] = wartosc_dzialki(obrysy.values[i], odleglosc,
+                                              zajecie, wpis[3])
+        if km:
+          wpis[7][n][wariant] = km
+        dopisane += 1
+    postep("  {}: dopisane z obrysow innych wydan: {}".format(wersja, dopisane))
+  rozmiar = zapisz_json(os.path.join(wersje.STRONA, "dzialki-index.json"), {
+      "wydania": [{"id": w, "warianty": list(d)} for w, d in wydania],
+      "promien": PROMIEN_INDEKSU,
+      "dzialki": [[teryt] + dane for teryt, dane in sorted(zebrane.items())]})
+  postep("  {} działek, {:.0f} kB".format(len(zebrane), rozmiar / 1024))
+  return rozmiar
+
+
+def drogi_wydania(postep=print):
+  """Warstwy zapisanych sladow biezacego wydania: wariant -> warstwy
+  (korytarz, powierzchnia, tunel, lacznice, zasieg)."""
+  drogi = {}
+  for wariant in wersje.warianty():
+    if not os.path.exists(functions.sciezka_sladu(wariant)):
+      postep("  pomijam wariant {} — brak {}".format(
+          wariant, functions.sciezka_sladu(wariant)))
+      continue
+    drogi[wariant] = functions.warstwy_z_pliku(wariant)
+  return drogi
 
 
 def eksportuj(postep=print):
-  """Dane strony dla biezacego wydania STES. Zwraca liczbe zapisanych bajtow."""
+  """Dane strony dla biezacego wydania STES. Zwraca liczbe zapisanych bajtow.
+  Indeksy wyszukiwarek sa wspolne dla wydan — pisze je zapisz_indeksy."""
   katalog = wersje.katalog_strony()
   os.makedirs(katalog, exist_ok=True)
-
-  korytarze, powierzchnie, lacznice, zasiegi = {}, {}, {}, {}
+  drogi = drogi_wydania(postep)
+  if not drogi:
+    postep("  brak policzonych sladow — najpierw ./uruchom.sh --stes {}".format(
+        wersje.biezaca()))
+    return 0
 
   razem = 0
-  for wariant in wersje.warianty():
-    sciezka = functions.sciezka_sladu(wariant)
-    if not os.path.exists(sciezka):
-      postep("  pomijam wariant {} — brak {}".format(wariant, sciezka))
-      continue
-    warstwy = gpd.read_file(sciezka, layer="korytarz")
-    korytarze[wariant] = shapely.union_all(warstwy.geometry.values)
-    powierzchnia = warstwy[warstwy["rodzaj"] == "powierzchnia"]
-    powierzchnie[wariant] = (shapely.union_all(powierzchnia.geometry.values)
-                             if not powierzchnia.empty else None)
-    try:
-      pas = gpd.read_file(sciezka, layer="lacznice")
-      lacznice[wariant] = shapely.union_all(pas.geometry.values)
-    except Exception:
-      lacznice[wariant] = None
-    # Zasieg drogi = slad z pasem nad tunelem RAZEM z lacznicami wezlow.
-    # Dzialki, warstwy terenowe i indeks licza sie od niego, bo dzialka pod
-    # slimakiem jest zajeta tak samo jak ta pod jezdnia.
-    zasiegi[wariant] = (korytarze[wariant] if lacznice[wariant] is None
-                        else shapely.union_all([korytarze[wariant],
-                                                lacznice[wariant]]))
-
+  z_dzialkami = False
+  for wariant, warstwy in drogi.items():
     zbior = warstwy_wariantu(wariant)
-    korytarz = zasiegi[wariant]
-    zbior["features"].extend(warstwy_kontekstowe(korytarz, wariant, postep))
+    # Zasieg drogi = slad z pasem nad tunelem RAZEM z lacznicami wezlow.
+    zbior["features"].extend(warstwy_kontekstowe(warstwy["zasieg"], wariant, postep))
     rozmiar = zapisz_json(
         os.path.join(katalog, "wariant-{}.geojson".format(wariant)), zbior)
 
     # Dzialki osobno i wczytywane leniwie: sa najwieksza warstwa, a do pytania
     # "czy moj dom jest zajety" niepotrzebne. Trzymanie ich w glownym pliku
     # podnosilo wejscie na strone z ~200 kB do ~460 kB.
-    dzialki = warstwa_dzialek(wariant, functions.warstwy_z_pliku(wariant), postep)
+    dzialki = warstwa_dzialek(wariant, warstwy, postep)
     if dzialki:
+      z_dzialkami = True
       rozmiar += zapisz_json(
           os.path.join(katalog, "wariant-{}-dzialki.geojson".format(wariant)),
           {"type": "FeatureCollection", "features": dzialki})
     razem += rozmiar
     postep("  wariant {}: {:.0f} kB".format(wariant, rozmiar / 1024))
 
-  if not korytarze:
-    postep("  brak policzonych sladow — najpierw ./uruchom.sh --stes {}".format(
-        wersje.biezaca()))
-    return 0
-
-  postep("\nIndeks działek:")
-  wpisy = indeks_dzialek(zasiegi, postep)
-  rozmiar = zapisz_json(os.path.join(katalog, "dzialki-index.json"), {
-      "warianty": list(korytarze),
-      "promien": PROMIEN_INDEKSU,
-      "dzialki": [[teryt] + dane for teryt, dane in sorted(wpisy.items())],
-  })
-  razem += rozmiar
-  postep("  {} działek, {:.0f} kB".format(len(wpisy), rozmiar / 1024))
-
   rozmiar = zapisz_miary()
   if rozmiar:
     razem += rozmiar
     postep("\nMiary terenowe do panelu: {:.0f} kB".format(rozmiar / 1024))
 
-  postep("\nIndeks wyszukiwarki (promien {} m):".format(PROMIEN_INDEKSU))
-  wiersze = indeks_adresow(korytarze, powierzchnie, lacznice)
-  naglowek = {"warianty": list(korytarze)}
-  # Wydanie odczytane z arkuszy (pas 80 m zamiast sladu z jezdni i skarp) —
-  # strona mowi o tym przy wyborze wydania. Starsze wydania pola nie maja,
-  # wiec ich dane zostaja bajt w bajt takie same.
-  if any(consts.WARSTWA_KORYTARZA in geometria.nazwy_warstw(w) for w in korytarze):
+  # Naglowek wydania dla spisu na stronie. Wydanie odczytane z arkuszy (pas
+  # 80 m zamiast sladu z jezdni i skarp) dostaje "metoda", a wydanie bez
+  # warstwy dzialek — "dzialki": false; strona mowi o jednym i drugim.
+  naglowek = {"warianty": list(drogi)}
+  if any(consts.WARSTWA_KORYTARZA in geometria.nazwy_warstw(w) for w in drogi):
     naglowek["metoda"] = "korytarz"
-  rozmiar = zapisz_json(os.path.join(katalog, "adresy-index.json"), dict(
-      naglowek, progi=consts.STREFY, promien=PROMIEN_INDEKSU, adresy=wiersze))
-  razem += rozmiar
-  postep("  {} adresow, {:.0f} kB".format(len(wiersze), rozmiar / 1024))
+  if not z_dzialkami:
+    naglowek["dzialki"] = False
+  razem += zapisz_json(os.path.join(katalog, "wydanie.json"), naglowek)
+  # Indeksy na wydanie to stary uklad — zostaly zastapione wspolnymi.
+  for stary in ("adresy-index.json", "dzialki-index.json"):
+    if os.path.exists(os.path.join(katalog, stary)):
+      os.remove(os.path.join(katalog, stary))
   postep("\nRazem {:.1f} MB w {}/".format(razem / 1048576, katalog))
   return razem
+
+
+def zapisz_indeksy(spis, postep=print):
+  """Wspolne indeksy wyszukiwarek dla wszystkich wydan ze spisu (od najnowszego)."""
+  wydania = []
+  for wpis in spis:
+    wersje.ustaw(wpis["id"])
+    wydania.append((wpis["id"], drogi_wydania(postep)))
+  postep("Indeks działek (promień {} m):".format(PROMIEN_INDEKSU))
+  zapisz_indeks_dzialek(wydania, postep)
+  postep("\nIndeks adresów (promień {} m):".format(PROMIEN_INDEKSU))
+  zapisz_indeks_adresow(wydania, postep)
 
 
 def zapisz_spis_wersji():
@@ -599,15 +678,16 @@ def zapisz_spis_wersji():
   for sciezka in sorted(glob.glob(os.path.join(wersje.STRONA,
                                                wersje.PRZEDROSTEK + "*"))):
     wersja = os.path.basename(sciezka)[len(wersje.PRZEDROSTEK):]
-    indeks = os.path.join(sciezka, "adresy-index.json")
-    if not wersje.WZORZEC.match(wersja) or not os.path.exists(indeks):
+    opis = os.path.join(sciezka, "wydanie.json")
+    if not wersje.WZORZEC.match(wersja) or not os.path.exists(opis):
       continue
-    with open(indeks, encoding="utf-8") as plik:
+    with open(opis, encoding="utf-8") as plik:
       naglowek = json.load(plik)
     wpis = {"id": wersja, "katalog": os.path.basename(sciezka),
             "nazwa": wersje.czytelna(wersja), "warianty": naglowek["warianty"]}
-    if naglowek.get("metoda"):
-      wpis["metoda"] = naglowek["metoda"]
+    for pole in ("metoda", "dzialki"):
+      if pole in naglowek:
+        wpis[pole] = naglowek[pole]
     spis.append(wpis)
   if not spis:
     return None
@@ -634,5 +714,8 @@ if __name__ == "__main__":
     eksportuj()
     print()
   spis = zapisz_spis_wersji()
-  print("Spis wydań na stronie: {} (domyślne {})".format(
+  print("Spis wydań na stronie: {} (domyślne {})\n".format(
       ", ".join(w["id"] for w in spis), spis[0]["id"]))
+  # Indeksy zawsze dla WSZYSTKICH wydan ze spisu, takze gdy eksportowane bylo
+  # jedno: inaczej wyszukiwarka zgubilaby adresy przy trasach pozostalych.
+  zapisz_indeksy(spis)
