@@ -7,7 +7,11 @@ podbij DATA_TAG i zaktualizuj sumy kontrolne (pobierz_dane.py --sumy).
 Archiwum warianty-stes.tar.gz z release'ów do v2026.09-stes-2025.11.03 powstało
 przed podziałem na wydania i rozpakowuje się płasko — pobierz_dane.py przenosi je
 do warianty/stes-2025.11.03/. Od v2026.12-stes-2026.12.11 release niesie archiwum
-na wydanie, z katalogiem wydania w środku.
+na wydanie, z katalogiem wydania w środku. Release v2026.12-stes-2026.12.11-dzialki
+ma te same roczniki danych, a w archiwum wydania 2026.12.11 dokłada działki
+z EGiB i poprawioną oś W12. pobierz_dane.py pomija katalog, który już istnieje:
+kto ma warianty/stes-2026.12.11 ze starszego release'a, usuwa go przed
+pobraniem.
 """
 
 REPO = "lechup/stop-s7"
@@ -16,11 +20,11 @@ REPO = "lechup/stop-s7"
 # opiera się na dwóch źródłach o różnym wieku: dane adresowe PRG (rok.miesiąc,
 # aktualizowane na bieżąco w dni robocze) i materiały konsultacyjne STEŚ
 # (pełna data wydania, potwierdzona nagłówkiem Last-Modified serwisu).
-DATA_TAG = "v2026.12-stes-2026.12.11"
+DATA_TAG = "v2026.12-stes-2026.12.11-dzialki"
 
 # nazwa archiwum -> (katalog, który ma powstać po rozpakowaniu, suma sha256)
 ARCHIVES = {
-    "warianty-stes-2026.12.11.tar.gz": ("warianty/stes-2026.12.11", "8d8e310f12f555ef4636995dbb08e813a9c3811f801d821309c929be933ee235"),
+    "warianty-stes-2026.12.11.tar.gz": ("warianty/stes-2026.12.11", "183d6c03a52c969fa40de73230120a63d3ca6f192a3ac471acf9f7c07ac565af"),
     "warianty-stes-2025.11.03.tar.gz": ("warianty/stes-2025.11.03", "9e275848ccf83f2f8c8703f3998232392abd1b87f184327d4802cfc014ba2951"),
     "wojewodztwa-adresy.tar.gz": ("wojewodztwa-adresy", "24f0f72f181fac729b2c66750f56262754d2731ec8918c481a9c5184c05d0e1d"),
     "budynki.tar.gz": ("budynki", "a1d0a3b9d5a63f9375a5ad1e713c0c565a45ff898a95a7559ff4ab138659108a"),

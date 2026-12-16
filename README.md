@@ -1154,6 +1154,7 @@ wszystko wziąć i przerobić — pod warunkiem, że ich wersja też będzie jaw
 |---|---|---|
 | punkty adresowe | PRG (GUGiK) | bezpłatnie, do dowolnego wykorzystania |
 | obrysy budynków | EGiB (GUGiK) | geometria z podstawowymi atrybutami bezpłatnie, do dowolnego wykorzystania |
+| działki ewidencyjne (wydanie 2026.12.11) | EGiB (GUGiK) | jak wyżej |
 | warianty przebiegu | materiały konsultacji społecznych | — |
 
 Wyliczone raporty (`podsumowanie.csv`, `rozbiorka.md`, `dzialki.md`) powstały z danych
@@ -1172,6 +1173,7 @@ i rocznik danych, bo PRG aktualizowany jest na bieżąco.
 - [dane.py](dane.py) — konfiguracja paczek z danymi (tag release'a, sumy kontrolne)
 - [pobierz_dane.py](pobierz_dane.py) — pobieranie danych wejściowych
 - [pobierz_budynki.py](pobierz_budynki.py) — pobieranie obrysów budynków z EGiB
+- [pobierz_dzialki.py](pobierz_dzialki.py) — działki z EGiB dla wydania bez działek w materiałach (2026.12.11)
 - [pobierz_prg.py](pobierz_prg.py) — odświeżanie punktów adresowych PRG
 - [odczytaj_arkusze.py](odczytaj_arkusze.py) — warianty wydania 2026.12.11 z arkuszy PDF GDDKiA 1:10 000
 - [eksport_web.py](eksport_web.py) — dane dla mapy online
