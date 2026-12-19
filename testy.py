@@ -439,6 +439,28 @@ def test_json_bez_nan():
           os.path.basename(sciezka), zakazane)
 
 
+def test_warianty_z_shp_zgodne_z_tabela_gddkia():
+  """Tunele z profili i estakady z arkuszy wydania 2026.12.11 maja dlugosci
+  z tabeli analizy wielokryterialnej GDDKiA (FT-10 i FT-11, suma odcinkow
+  A4-S52 i S52-Myslenice), a odczyt osi z arkusza lezy przy osi z SHP.
+
+  Tabela podaje km z dwoma miejscami po przecinku, wiec tunele musza sie
+  zgadzac co do kilkunastu metrow. Estakady wychodza z progu szerokosci pasa
+  i ich konce sa o kilkanascie metrow krotsze niz w projekcie."""
+  plik = os.path.join(KATALOG, "warianty", "stes-2026.12.11", "odczyt-arkuszy.json")
+  if not os.path.exists(plik):
+    raise Pominiete("brak {}".format(os.path.relpath(plik, KATALOG)))
+  odczyt = json.load(open(plik, encoding="utf-8"))
+  gddkia = {"W9": (10020, 2350), "W12": (17540, 0), "W14": (14260, 1830)}
+  for wariant, (tunele, estakady) in gddkia.items():
+    j = odczyt[wariant]
+    assert abs(j["tunele_z_profilu_m"] - tunele) <= 20, (
+        wariant, "tunele", j["tunele_z_profilu_m"], tunele)
+    assert abs(j["estakady_m"] - estakady) <= 150, (
+        wariant, "estakady", j["estakady_m"], estakady)
+    assert j["odczyt_osi_od_shp_m"]["mediana"] <= 5, (wariant, j["odczyt_osi_od_shp_m"])
+
+
 @dla_kazdego_wydania
 def test_warianty_wydania_spojne():
   """Spis, pliki i oba indeksy musza znac te same warianty wydania.

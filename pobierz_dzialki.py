@@ -16,10 +16,15 @@ Kafle i ich pamiec podreczna jak w pobierz_budynki.py (stronicowanie uslugi
 gubi obiekty). Kafle leza w _pobrane/stes-<data>/dzialki-kafle/ i zostaja po
 pobraniu, wiec przerwane pobieranie da sie wznowic.
 
+Obszar, ktory pobranie objelo, zostaje w warianty/stes-<data>/dzialki-zasieg.gpkg.
+Po zmianie trasy --uzupelnij pobiera tylko dzialki z czesci nowego obszaru poza
+nim, a warstwy wariantow sklada na nowo z juz pobranych i dociagnietych.
+
 Uruchomienie (najpierw ./uruchom.sh dla tego wydania — zasieg bierze sie
 z policzonych sladow):
     .venv/bin/python pobierz_dzialki.py               # najnowsze wydanie
     .venv/bin/python pobierz_dzialki.py --stes 2026.12.11
+    .venv/bin/python pobierz_dzialki.py --stes 2026.12.11 --uzupelnij
 """
 
 import argparse
@@ -152,6 +157,26 @@ parser.add_argument("--stes", metavar="WERSJA",
                     help="Wydanie STES; domyslnie najnowsze")
 parser.add_argument("--od-nowa", action="store_true",
                     help="Pobierz kafle na nowo, ignorujac pamiec podreczna")
+parser.add_argument("--uzupelnij", action="store_true",
+                    help="Pobierz tylko obszar poza zasiegiem poprzedniego pobrania")
+
+
+def plik_wariantu(wersja, wariant):
+  return os.path.join(wersje.katalog_danych(wersja), "wariant-{}.gpkg".format(wariant))
+
+
+def pobrane_wczesniej(wersja, warianty):
+  """Dzialki z warstw wariantow zapisanych poprzednim pobraniem, bez powtorzen."""
+  czesci = []
+  for wariant in warianty:
+    plik = plik_wariantu(wersja, wariant)
+    if os.path.exists(plik) and "dzialki" in gpd.list_layers(plik)["name"].values:
+      czesci.append(gpd.read_file(plik, layer="dzialki"))
+  if not czesci:
+    raise SystemExit("Brak warstw dzialek wydania {} — pobierz calosc bez "
+                     "--uzupelnij".format(wersja))
+  return gpd.GeoDataFrame(pd.concat(czesci, ignore_index=True),
+                          crs=czesci[0].crs).drop_duplicates("teryt")
 
 if __name__ == "__main__":
   args = parser.parse_args()
@@ -172,16 +197,39 @@ if __name__ == "__main__":
                      "{}".format([round(v) for v in granice]))
 
   katalog = os.path.join(wersje.katalog_pobranych(wersja), "dzialki-kafle")
-  pliki = egib.pobierz_kafle(granice, obszar, od_nowa=args.od_nowa,
-                             warstwa=WARSTWA, katalog=katalog)
-  dzialki = uklad_stes(zloz(pliki, obszar))
+  plik_zasiegu = os.path.join(wersje.katalog_danych(wersja), "dzialki-zasieg.gpkg")
+  if args.uzupelnij:
+    zasieg = egib.wczytaj_zasieg(plik_zasiegu)
+    if zasieg is None:
+      raise SystemExit("Brak {} — pobierz calosc bez --uzupelnij".format(plik_zasiegu))
+    dzialki = pobrane_wczesniej(wersja, drogi)
+    braki = egib.braki_zasiegu(obszar, zasieg)
+    if braki is not None:
+      print("  poza zasiegiem: {:.2f} ha w {} kawalkach".format(
+          shapely.area(braki) / 1e4, len(shapely.get_parts(braki))))
+      pliki = egib.pobierz_kafle(shapely.bounds(braki), braki, od_nowa=args.od_nowa,
+                                 warstwa=WARSTWA, katalog=katalog)
+      if pliki:
+        nowe = uklad_stes(zloz(pliki, braki)).to_crs(dzialki.crs)
+        nowe = nowe[~nowe["teryt"].isin(dzialki["teryt"])]
+        print("  dociagniete dzialki: {}".format(len(nowe)))
+        dzialki = gpd.GeoDataFrame(pd.concat([dzialki, nowe], ignore_index=True),
+                                   crs=dzialki.crs)
+    zasieg = shapely.union_all([zasieg, obszar])
+  else:
+    pliki = egib.pobierz_kafle(granice, obszar, od_nowa=args.od_nowa,
+                               warstwa=WARSTWA, katalog=katalog)
+    dzialki = uklad_stes(zloz(pliki, obszar))
+    zasieg = obszar
+  dzialki = dzialki.reset_index(drop=True)
   bez_gminy = dzialki["gmina"].eq("").sum() + dzialki["powiat"].isna().sum()
   if bez_gminy:
     print("  uwaga: {} dzialek bez nazwy gminy albo powiatu".format(bez_gminy))
 
   for wariant, droga in drogi.items():
-    zasieg = shapely.buffer(droga, ZASIEG)
-    wlasne = dzialki.iloc[sorted(set(dzialki.sindex.query(zasieg, predicate="intersects")))]
-    plik = os.path.join(wersje.katalog_danych(wersja), "wariant-{}.gpkg".format(wariant))
+    w_zasiegu = shapely.buffer(droga, ZASIEG)
+    wlasne = dzialki.iloc[sorted(set(dzialki.sindex.query(w_zasiegu, predicate="intersects")))]
+    plik = plik_wariantu(wersja, wariant)
     wlasne.to_file(plik, driver="GPKG", layer="dzialki", mode="w")
     print("  {}: {} dzialek -> {}".format(wariant, len(wlasne), plik))
+  egib.zapisz_zasieg(plik_zasiegu, zasieg)

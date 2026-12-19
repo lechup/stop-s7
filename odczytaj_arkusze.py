@@ -1,35 +1,48 @@
-"""Odczyt wariantow z arkuszy GDDKiA 1:10 000 (wydanie STES 2026.12.11).
+"""Warianty z materialow GDDKiA (wydanie STES 2026.12.11): os z SHP, tunele
+z profili, estakady z arkuszy 1:10 000.
 
 Warianty W9, W12 i W14 z 11.12.2026 GDDKiA opublikowala bez mapy z warstwami
-(jak przy wydaniu 2025.11.03), tylko jako arkusze PDF z Civil 3D:
-"Warianty wyjsciowe na mapie uwarunkowan spolecznych", skala 1:10 000, jeden
-obraz rastrowy 150 dpi na arkusz (1 piksel = 1,693 m), bez georeferencji.
-Zrodlo: https://s7-krakow-myslenice-stes.gddkia.gov.pl/o-inwestycji/wariant-9/
-(i -12, -14), pliki 2403-STES-VP-DRO-WAP-spoleczna_-W*.pdf.
+(jak przy wydaniu 2025.11.03). Sa trzy rodzaje materialow, kazdy niesie inna
+czesc wariantu:
 
-Na arkuszu:
-  - odcinki naziemne to polprzezroczysty fioletowoniebieski pas 80 m
-    (40 m od osi w kazda strone), estakady — wezszy pas w tym samym kolorze,
-  - tunele to ciemniejsza niebieska os przerywana,
-  - granice gmin sa narysowane ta sama trescia co w PRG.
+  - plik SHP z osiami (zakladka "PLIKI SHP", Warianty-do-Fazy-2.zip,
+    15.12.2026): trzy polilinie z Civil 3D w ukladzie PL-2000 strefa 7
+    (EPSG:2178), sama os — bez tuneli, estakad i wezlow. Kilometraz wzdluz
+    tej linii zgadza sie z kilometrazem profili (proste L=480,97, 196,97
+    i 267,97 m z profilu W9 leza na SHP co do metra), tyle ze profil siega
+    jeszcze ok. 140 m za koniec SHP pod Myslenicami,
+  - profile podluzne (Profil-W*_1/2.pdf, wektorowe): tunel jest
+    zakreskowanym pasem nad niweleta, wiec jego poczatek i koniec da sie
+    odczytac w kilometrazu,
+  - arkusze "Warianty wyjsciowe na mapie uwarunkowan spolecznych" 1:10 000
+    (2403-STES-VP-DRO-WAP-spoleczna_-W*.pdf): jeden obraz rastrowy 150 dpi
+    (1 piksel = 1,693 m) bez georeferencji. Odcinki naziemne sa na nich
+    polprzezroczystym pasem 80 m (40 m od osi w kazda strone), estakady
+    wezszym pasem w tym samym kolorze, tunele ciemniejsza osia przerywana.
+Zrodlo: https://s7-krakow-myslenice-stes.gddkia.gov.pl/o-inwestycji/wariant-9/
+(i -12, -14, pliki-shp).
 
 Skrypt:
   1. naklada arkusz na uklad PL-1992 (EPSG:2180): obrot, skala i przesuniecie
      dobrane tak, zeby granice gmin z PRG (kontekst.gpkg) pokryly sie
      z granicami narysowanymi na arkuszu — najpierw zgrubnie (FFT po katach),
      potem dokladnie (Nelder-Mead na odleglosci od narysowanych granic),
-  2. odczytuje pas (korytarz) i os tuneli z kolorow,
-  3. sklada os calej trasy (odcinki naziemne: linia srodkowa pasa; tunele:
-     kreski polaczone w lancuch) i zapisuje GPKG wariantu.
+  2. odczytuje z kolorow pas i os tuneli i sklada z nich os trasy (odcinki
+     naziemne: linia srodkowa pasa; tunele: kreski polaczone w lancuch) —
+     do porownania z osia SHP i do znalezienia estakad,
+  3. bierze os z SHP i tunele z profili, mierzy szerokosc odczytanego pasa
+     w poprzek osi SHP i tam, gdzie pas jest wezszy, zaznacza estakade,
+  4. buduje pas od osi SHP: 40 m w kazda strone na odcinkach naziemnych,
+     na estakadach polowe zmierzonej szerokosci, i zapisuje GPKG wariantu.
 
-Dokladnosc nalozenia wypisujemy i zapisujemy do odczyt-arkuszy.json: jaki
-odsetek punktow granic gmin z PRG wypada na narysowanej granicy (lub do 2 px od
-niej) i o ile przesuniecie poprawialoby zgodnosc z niezaleznym rysunkiem
-projektowanej S52. Dlugosc odczytanej osi porownujemy z kilometrazem
-z profili podluznych GDDKiA.
+Do odczyt-arkuszy.json trafia jakosc nalozenia (jaki odsetek punktow granic
+gmin z PRG wypada na narysowanej granicy lub do 2 px od niej, o ile
+przesuniecie poprawialoby zgodnosc z niezaleznym rysunkiem projektowanej S52),
+odchylenie odczytanej osi od osi SHP, tunele odczytane i z profilu oraz
+estakady.
 
-Bez dodatkowych bibliotek: tylko numpy, shapely, geopandas i pdftoppm
-z popplera (obraz wczytujemy jako PPM).
+Bez dodatkowych bibliotek: tylko numpy, shapely, geopandas oraz pdftoppm,
+pdftotext i pdftocairo z popplera.
 
 Uzycie:
   python odczytaj_arkusze.py                 # W9, W12, W14 z _pobrane/
@@ -39,6 +52,7 @@ Uzycie:
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -47,6 +61,7 @@ import geopandas as gpd
 import numpy as np
 import shapely
 from shapely import affinity
+from shapely.ops import substring
 
 import consts
 import wersje
@@ -54,11 +69,23 @@ import wersje
 WYDANIE = "2026.12.11"
 KATALOG_ARKUSZY = os.path.join("_pobrane", "gddkia-2026.12.15")
 WZOR_ARKUSZA = "2403-STES-VP-DRO-WAP-spoleczna_-{}.pdf"
+WZOR_PROFILU = "Profil-{}_{}.pdf"
 WARIANTY = ["W9", "W12", "W14"]
-# Kilometraz konca trasy z profili podluznych GDDKiA (Profil-W*_2.pdf).
-# Slupki co 100 m rozkladamy wzdluz odczytanej osi proporcjonalnie, zeby
-# etykiety zgadzaly sie z kilometrazem projektu, a nie z dlugoscia odczytu.
-KONIEC_KILOMETRAZU = {"W9": 23914.23, "W12": 22996.59, "W14": 23127.83}
+# Osie z zakladki "PLIKI SHP" (pobrane 19.12.2026). Warstwy CAD nazywaja sie
+# "D-Plan-Os-W9-Skawina" itd. (w pliku z popsutym "s" — kodowanie).
+PLIK_OSI = os.path.join("_pobrane", "gddkia-2026.12.19", "Warianty-do-Fazy-2.zip")
+CRS_OSI = 2178
+# Polowa szerokosci pasa odcinkow naziemnych [m] — legenda arkusza.
+POLOWA_PASA = 40
+# Estakada: pas odczytany z arkusza wezszy niz tyle [m]. Pas naziemny wychodzi
+# z odczytu na 84 m (80 m i po ok. 2 m rozmycia krawedzi), estakady na 44-46 m.
+PROG_ESTAKADY = 62
+# Probki szerokosci ponizej tego [m] to brak odczytu (cos narysowane na pasie),
+# a nie estakada.
+MIN_SZEROKOSC = 30
+# Krotsze zwezenia [m] to obiekty narysowane na pasie, nie estakady.
+MIN_ESTAKADA = 50
+KROK_SZEROKOSCI = 10  # [m] co ile mierzymy szerokosc pasa wzdluz osi
 # Kontekst (granice gmin z PRG) bierzemy z poprzedniego wydania — granice
 # administracyjne sa wspolne dla wszystkich wydan.
 KONTEKST = os.path.join("warianty", "stes-2025.11.03", "kontekst.gpkg")
@@ -506,6 +533,197 @@ def kontrola_s52(a, p):
                                            M_NA_PIKSEL, 1)}
 
 
+# --- os z SHP, tunele z profilu, estakady z pasa ------------------------------
+
+def osie_shp():
+  """Osie wariantow z pliku SHP GDDKiA: {wariant: LineString w EPSG:2178},
+  zorientowane od A4 (polnoc) — tam jest km 0+000."""
+  osie = gpd.read_file("zip://" + PLIK_OSI)
+  if osie.crs is None or osie.crs.to_epsg() != CRS_OSI:
+    raise SystemExit("{}: oczekiwany uklad EPSG:{}, jest {}".format(
+        PLIK_OSI, CRS_OSI, osie.crs))
+  wynik = {}
+  for warstwa, linia in zip(osie["Layer"], osie.geometry):
+    nazwa = re.search(r"-(W\d+)-", str(warstwa))
+    if nazwa is None:
+      continue
+    linia = shapely.line_merge(linia)
+    if linia.geom_type != "LineString":
+      raise SystemExit("{}: os {} nie jest jedna linia".format(PLIK_OSI, warstwa))
+    if linia.coords[0][1] < linia.coords[-1][1]:
+      linia = linia.reverse()
+    wynik[nazwa.group(1)] = linia
+  return wynik
+
+
+def _sciezki_svg(svg):
+  """Elementy <path> z SVG pdftocairo: (kolor linii, wypelnienie, grubosc,
+  wspolrzedne x na stronie). pdftocairo daje kazdej sciezce wlasna macierz
+  transform="matrix(a b c d e f)"; potrzebny jest tylko x."""
+  for m in re.finditer(r"<path ([^>]*)/>", svg):
+    atr = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(1)))
+    if "d" not in atr or "stroke" not in atr:
+      continue
+    liczby = np.array([float(v) for v in re.findall(r"-?[\d.]+(?:e-?\d+)?", atr["d"])])
+    xy = liczby[: len(liczby) // 2 * 2].reshape(-1, 2)
+    if "transform" in atr:
+      a, b, c, d, e, f = [float(v) for v in re.findall(r"-?[\d.]+(?:e-?\d+)?",
+                                                       atr["transform"])]
+      xy = np.c_[a * xy[:, 0] + c * xy[:, 1] + e, b * xy[:, 0] + d * xy[:, 1] + f]
+    yield atr["stroke"], atr.get("fill"), atr.get("stroke-width"), xy
+
+
+def tunele_z_profilu(wariant, przerwa=50):
+  """Tunele [(km_od, km_do)] z profili podluznych GDDKiA (dwa arkusze).
+
+  Profil jest wektorowy. Niweleta to jedyna czerwona linia: zaczyna sie
+  i konczy na pierwszym i ostatnim kilometrazu opisanym na arkuszu, wiec
+  daje skale pozioma. Tunel jest zakreskowanym pasem nad niweleta — ukosne
+  kreski, czarne, grubosci 2. Kreski blizej siebie niz `przerwa` [m] naleza
+  do jednego tunelu. Sumy wychodza takie jak dlugosci tuneli w tabeli
+  analizy wielokryterialnej GDDKiA (kryterium FT-10)."""
+  kreski = []
+  for nr in (1, 2):
+    pdf = os.path.join(KATALOG_ARKUSZY, WZOR_PROFILU.format(wariant, nr))
+    tekst = subprocess.run(["pdftotext", "-raw", pdf, "-"], check=True,
+                           capture_output=True, text=True).stdout
+    km = [int(a) * 1000 + float(b) for a, b in re.findall(r"(\d+)\+(\d{3}\.\d{2})", tekst)]
+    svg = subprocess.run(["pdftocairo", "-svg", pdf, "-"], check=True,
+                         capture_output=True, text=True).stdout
+    sciezki = list(_sciezki_svg(svg))
+    niweleta = [xy for kolor, _w, _g, xy in sciezki if kolor == "rgb(100%, 0%, 0%)"]
+    if len(niweleta) != 1 or not km:
+      raise SystemExit("{}: brak niwelety albo kilometrazu".format(pdf))
+    x0, x1 = niweleta[0][:, 0].min(), niweleta[0][:, 0].max()
+    km0, km1 = min(km), max(km)
+    skala = (x1 - x0) / (km1 - km0)
+    for kolor, wyp, grubosc, xy in sciezki:
+      if (kolor == "rgb(0%, 0%, 0%)" and wyp == "none" and grubosc == "2"
+          and len(xy) == 2 and np.ptp(xy[:, 0]) > 0.01 and np.ptp(xy[:, 1]) > 0.01):
+        kreski.append((km0 + (xy[:, 0].min() - x0) / skala,
+                       km0 + (xy[:, 0].max() - x0) / skala))
+  tunele = []
+  for a, b in sorted(kreski):
+    if tunele and a - tunele[-1][1] <= przerwa:
+      tunele[-1][1] = max(tunele[-1][1], b)
+    else:
+      tunele.append([a, b])
+  return [(round(a, 1), round(b, 1)) for a, b in tunele]
+
+
+def poza(od, do, odcinki):
+  """Czesci przedzialu [od, do] poza odcinkami [(a, b)]."""
+  wynik, start = [], od
+  for a, b in sorted(odcinki):
+    if a > start:
+      wynik.append((start, min(a, do)))
+    start = max(start, b)
+  if start < do:
+    wynik.append((start, do))
+  return [(a, b) for a, b in wynik if b > a]
+
+
+def szerokosc_pasa(os_, km, pas):
+  """Szerokosc pasa w poprzek osi w punkcie km (0, gdy os wychodzi z pasa)."""
+  p = os_.interpolate(km)
+  a, b = os_.interpolate(max(km - 1, 0)), os_.interpolate(min(km + 1, os_.length))
+  dx, dy = b.x - a.x, b.y - a.y
+  n = np.hypot(dx, dy)
+  nx, ny = -dy / n, dx / n
+  poprzeczka = shapely.LineString([(p.x - 70 * nx, p.y - 70 * ny),
+                                   (p.x + 70 * nx, p.y + 70 * ny)])
+  kawalki = [g for g in shapely.get_parts(poprzeczka.intersection(pas))
+             if g.distance(p) < 5]
+  return kawalki[0].length if kawalki else 0.0
+
+
+def estakady(os_, tunele, pas):
+  """Estakady [(km_od, km_do)] z odczytanego pasa: odcinki, na ktorych pas
+  jest wezszy niz PROG_ESTAKADY, plus mediany szerokosci pasa i estakad.
+
+  os_ i pas w ukladzie osi (EPSG:2178). Probki co KROK_SZEROKOSCI m po
+  odcinkach naziemnych, z pominieciem 15 m przy portalach i koncach (pas
+  bywa tam scieciem ukosnym). Przerwa do dwoch probek nie rozdziela estakady
+  (np. budynek narysowany na pasie)."""
+  naziemne = poza(0, os_.length, tunele)
+  probki = [(k, szerokosc_pasa(os_, k, pas)) for a, b in naziemne
+            for k in np.arange(a + 15, b - 15, KROK_SZEROKOSCI)]
+  szer = np.array([s for _k, s in probki])
+  odczytane = szer >= MIN_SZEROKOSC
+  mediana_pasa = float(np.median(szer[odczytane & (szer >= PROG_ESTAKADY)]))
+  wynik = []
+  for k, s in probki:
+    if MIN_SZEROKOSC <= s < PROG_ESTAKADY:
+      if wynik and k - wynik[-1][1] <= 3 * KROK_SZEROKOSCI:
+        wynik[-1][1] = k
+        wynik[-1][2].append(s)
+      else:
+        wynik.append([k, k, [s]])
+  wynik = [(a - KROK_SZEROKOSCI / 2, b + KROK_SZEROKOSCI / 2, s) for a, b, s in wynik]
+  wynik = [w for w in wynik if w[1] - w[0] >= MIN_ESTAKADA]
+  szer_estakad = [s for _a, _b, ss in wynik for s in ss]
+  return ([(round(a, 1), round(b, 1)) for a, b, _s in wynik], mediana_pasa,
+          float(np.median(szer_estakad)) if szer_estakad else None,
+          int((~odczytane).sum()))
+
+
+def wariant_z_shp(wariant, os_, odczyt):
+  """Pas, os, tunele i slupki wariantu z osi SHP (EPSG:2178), tuneli
+  z profilu i estakad z odczytanego pasa. Wynik w consts.CRS_METRYCZNY."""
+  do_osi = lambda geometrie: list(gpd.GeoSeries(geometrie, crs=consts.CRS_METRYCZNY)
+                                  .to_crs(CRS_OSI))
+  do_wyniku = lambda geometrie: list(gpd.GeoSeries(geometrie, crs=CRS_OSI)
+                                     .to_crs(consts.CRS_METRYCZNY))
+  tunele = tunele_z_profilu(wariant)
+  pas = shapely.union_all(do_osi(odczyt["korytarz"]))
+  odcinki_estakad, mediana_pasa, mediana_estakad, bez_odczytu = estakady(os_, tunele, pas)
+  # Odczyt zawyza szerokosc o rozmycie krawedzi; to samo odejmujemy estakadom.
+  rozmycie = mediana_pasa - 2 * POLOWA_PASA
+  polowa_estakady = (round((mediana_estakad - rozmycie) / 2, 1)
+                     if mediana_estakad else None)
+
+  kawalki = []
+  for a, b in poza(0, os_.length, tunele):
+    granice = sorted({a, b} | {x for e in odcinki_estakad for x in e if a < x < b})
+    for x0, x1 in zip(granice, granice[1:]):
+      srodek = (x0 + x1) / 2
+      na_estakadzie = any(e0 <= srodek <= e1 for e0, e1 in odcinki_estakad)
+      polowa = polowa_estakady if na_estakadzie else POLOWA_PASA
+      kawalki.append(("estakada" if na_estakadzie else "naziemny",
+                      shapely.buffer(substring(os_, x0, x1), polowa, cap_style="flat")))
+  osie_tuneli = [substring(os_, a, min(b, os_.length)) for a, b in tunele]
+
+  km = np.append(np.arange(0, os_.length, 100), os_.length)
+  slupki = [("{}+{:03d}".format(int(k // 1000), int(round(k % 1000))), os_.interpolate(k))
+            for k in km]
+
+  # Odchylenie odczytanej osi od SHP, bez 100 m na koncach.
+  os_odczytu = do_osi([odczyt["os"]])[0]
+  probki = np.arange(100, os_.length - 100, 10.0)
+  odchylenie = np.array([os_odczytu.distance(os_.interpolate(k)) for k in probki])
+  jakosc = {
+      "os_shp_m": round(os_.length, 1),
+      "odczyt_osi_od_shp_m": {"mediana": round(float(np.median(odchylenie)), 1),
+                              "p95": round(float(np.percentile(odchylenie, 95)), 1),
+                              "max": round(float(odchylenie.max()), 1)},
+      "tunele_z_profilu_km": [[a, b] for a, b in tunele],
+      "tunele_z_profilu_m": round(sum(b - a for a, b in tunele)),
+      "estakady_km": [[a, b] for a, b in odcinki_estakad],
+      "estakady_m": round(sum(b - a for a, b in odcinki_estakad)),
+      "szerokosc_pasa_odczyt_m": round(mediana_pasa, 1),
+      "szerokosc_estakad_odczyt_m": round(mediana_estakad, 1) if mediana_estakad else None,
+      "polowa_estakady_m": polowa_estakady,
+      "probki_bez_odczytu_pasa": bez_odczytu,
+  }
+  return {
+      "korytarz": list(zip([r for r, _g in kawalki], do_wyniku([g for _r, g in kawalki]))),
+      "os": do_wyniku([os_])[0],
+      "tunele": do_wyniku(osie_tuneli),
+      "slupki": list(zip([t for t, _p in slupki], do_wyniku([p for _t, p in slupki]))),
+      "jakosc": jakosc,
+  }
+
+
 # --- calosc ------------------------------------------------------------------
 
 def odczytaj(wariant, poprzednie=None, postep=print):
@@ -552,51 +770,40 @@ def odczytaj(wariant, poprzednie=None, postep=print):
       "tunele": [na_swiat(k) for k in tunele],
       "jakosc": jakosc,
   }
-  jakosc["dlugosc_osi_m"] = round(wynik["os"].length)
-  jakosc["tunele_m"] = [round(t_.length) for t_ in wynik["tunele"]]
+  jakosc["odczyt_osi_m"] = round(wynik["os"].length)
+  jakosc["odczyt_tuneli_m"] = [round(t_.length) for t_ in wynik["tunele"]]
   jakosc["przerwy_w_osi_m"] = [round(d * p[3]) for d in przerwy]
   jakosc["niewykorzystane_kawalki_m"] = [round(k.length * p[3]) for _r, k in reszta]
   pole = sum(g.area for g in wynik["korytarz"])
   dl_naziemna = sum(na_swiat(k).length for r, k in ulozone if r == "naziemny")
-  jakosc["korytarz_ha"] = round(pole / 1e4, 1)
+  jakosc["odczyt_pasa_ha"] = round(pole / 1e4, 1)
   jakosc["srednia_szerokosc_m"] = round(pole / dl_naziemna, 1) if dl_naziemna else None
-  postep("  trasa: os {} m, tunele {} m, korytarz {} ha (srednio {} m szer.), "
+  postep("  odczyt: os {} m, tunele {} m, pas {} ha (srednio {} m szer.), "
          "przerwy {} m, pominiete {} m ({:.0f} s)".format(
-             jakosc["dlugosc_osi_m"], jakosc["tunele_m"], jakosc["korytarz_ha"],
+             jakosc["odczyt_osi_m"], jakosc["odczyt_tuneli_m"], jakosc["odczyt_pasa_ha"],
              jakosc["srednia_szerokosc_m"], jakosc["przerwy_w_osi_m"],
              jakosc["niewykorzystane_kawalki_m"], time.time() - t))
   return wynik
 
 
 def zapisz(wariant, wynik):
+  """Warstwy wariantu. Plik nadpisujemy warstwa po warstwie, bez kasowania:
+  warstwe "dzialki" dopisuje do niego pobierz_dzialki.py."""
   sciezka = os.path.join(wersje.katalog_danych(), "wariant-{}.gpkg".format(wariant))
-  if os.path.exists(sciezka):
-    os.remove(sciezka)
   crs = consts.CRS_METRYCZNY
-  gpd.GeoDataFrame({"zrodlo": ["arkusz 1:10 000"] * len(wynik["korytarz"])},
-                   geometry=wynik["korytarz"], crs=crs).to_file(
-      sciezka, layer=consts.WARSTWA_KORYTARZA, driver="GPKG")
-  gpd.GeoDataFrame({"wariant": [wariant]}, geometry=[wynik["os"]], crs=crs).to_file(
-      sciezka, layer="os", driver="GPKG", mode="a")
-  if wynik["tunele"]:
-    gpd.GeoDataFrame({"wariant": [wariant] * len(wynik["tunele"])},
-                     geometry=wynik["tunele"], crs=crs).to_file(
-        sciezka, layer="os_tunel", driver="GPKG", mode="a")
-  slupki = kilometraz(wynik["os"], KONIEC_KILOMETRAZU[wariant])
-  gpd.GeoDataFrame({"Text": [t for t, _ in slupki]},
-                   geometry=[g for _, g in slupki], crs=crs).to_file(
-      sciezka, layer="kilometraz_100m", driver="GPKG", mode="a")
+  warstwy = [
+      (consts.WARSTWA_KORYTARZA,
+       {"rodzaj": [r for r, _g in wynik["korytarz"]]}, [g for _r, g in wynik["korytarz"]]),
+      ("os", {"wariant": [wariant]}, [wynik["os"]]),
+      ("os_tunel", {"wariant": [wariant] * len(wynik["tunele"])}, wynik["tunele"]),
+      ("kilometraz_100m", {"Text": [t for t, _p in wynik["slupki"]]},
+       [p for _t, p in wynik["slupki"]]),
+  ]
+  for warstwa, kolumny, geometrie in warstwy:
+    if geometrie:
+      gpd.GeoDataFrame(kolumny, geometry=geometrie, crs=crs).to_file(
+          sciezka, layer=warstwa, driver="GPKG", mode="w")
   return sciezka
-
-
-def kilometraz(os_trasy, koniec, krok=100):
-  """Slupki co krok metrow kilometrazu projektu (etykiety jak "7+300")."""
-  wynik = []
-  km = np.append(np.arange(0, koniec, krok), koniec)
-  for k in km:
-    punkt = os_trasy.interpolate(k / koniec, normalized=True)
-    wynik.append(("{}+{:03d}".format(int(k // 1000), int(round(k % 1000))), punkt))
-  return wynik
 
 
 def main():
@@ -610,12 +817,19 @@ def main():
   os.makedirs(wersje.katalog_danych(), exist_ok=True)
   raport_sciezka = os.path.join(wersje.katalog_danych(), "odczyt-arkuszy.json")
   raport = json.load(open(raport_sciezka)) if os.path.exists(raport_sciezka) else {}
+  osie = osie_shp()
   for wariant in args.wariant or WARIANTY:
     print("Wariant {}:".format(wariant))
     poprzednie = None if args.od_nowa else raport.get(wariant, {}).get("parametry")
-    wynik = odczytaj(wariant, poprzednie)
+    odczyt = odczytaj(wariant, poprzednie)
+    wynik = wariant_z_shp(wariant, osie[wariant], odczyt)
+    jakosc = dict(odczyt["jakosc"], **wynik["jakosc"])
+    jakosc["korytarz_ha"] = round(sum(g.area for _r, g in wynik["korytarz"]) / 1e4, 1)
+    print("  z SHP: os {os_shp_m} m, odczyt od SHP {odczyt_osi_od_shp_m} m, "
+          "tunele z profilu {tunele_z_profilu_m} m, estakady {estakady_m} m "
+          "(polowa szerokosci {polowa_estakady_m} m), pas {korytarz_ha} ha".format(**jakosc))
     print("  zapisano", zapisz(wariant, wynik))
-    raport[wariant] = wynik["jakosc"]
+    raport[wariant] = jakosc
   json.dump(raport, open(raport_sciezka, "w"), indent=1, ensure_ascii=False)
   print("Jakosc odczytu:", raport_sciezka)
 

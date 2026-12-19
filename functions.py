@@ -141,7 +141,9 @@ def wczytaj_budynki():
   if not _budynki_sprawdzone:
     _budynki_sprawdzone = True
     if os.path.exists(PLIK_BUDYNKOW):
-      _budynki_cache = gpd.read_file(PLIK_BUDYNKOW).to_crs(consts.CRS_METRYCZNY)
+      # Plik ma tez warstwe "zasieg" (pobierz_budynki.py --uzupelnij).
+      _budynki_cache = gpd.read_file(PLIK_BUDYNKOW, layer=WARSTWA_BUDYNKI).to_crs(
+          consts.CRS_METRYCZNY)
   return _budynki_cache
 
 
@@ -704,11 +706,11 @@ def zapisz_liste_rozbiorek():
   L.append("> **To wyliczenie, nie oficjalna lista wywłaszczeń.** Zestawienie powstało")
   if z_arkuszy:
     L.append("> z materiałów konsultacji społecznych: ślad to pas 80 m (40 m od osi")
-    L.append("> w każdą stronę) narysowany przez GDDKiA na arkuszach 1:10 000,")
-    L.append("> odczytany z rysunku i nałożony na mapę z dokładnością około 5 m. To nie")
-    L.append("> jest obrys zajęcia terenu, tylko pas, od którego GDDKiA liczy budynki")
-    L.append("> „do 40 m od osi”. To nie jest decyzja administracyjna ani zapowiedź")
-    L.append("> rozbiórki konkretnego budynku.")
+    L.append("> w każdą stronę, na estakadach 40 m), taki jak na arkuszach GDDKiA")
+    L.append("> 1:10 000, poprowadzony wzdłuż osi z pliku SHP GDDKiA, z tunelami według")
+    L.append("> profili podłużnych. To nie jest obrys zajęcia terenu, tylko pas, od którego")
+    L.append("> GDDKiA liczy budynki „do 40 m od osi”. To nie jest decyzja administracyjna")
+    L.append("> ani zapowiedź rozbiórki konkretnego budynku.")
   else:
     L.append("> z materiałów konsultacji społecznych przez rekonstrukcję śladu drogi")
     L.append("> z linii krawędzi jezdni i skarp — obrys zajęcia terenu nie został")

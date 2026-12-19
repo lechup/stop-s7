@@ -23,9 +23,15 @@ ida jako "northing easting" — odwrotnie niz podaje GeoPandas. Zamiana miejscam
 NIE konczy sie bledem: serwer zwraca komplet budynkow, tylko z innego miejsca
 w Polsce. Dlatego po pobraniu sprawdzamy, czy geometria wpada w korytarz.
 
+Obok budynkow plik ma warstwe "zasieg": obszar, ktory pobranie objelo. Po
+zmianie trasy (nowy odczyt wariantow) --uzupelnij pobiera tylko to, co
+z nowego korytarza wychodzi poza zasieg, i dopisuje budynki do pliku. Reszta
+zostaje z poprzedniego pobrania, wiec liczby innych wydan sie nie ruszaja.
+
 Uruchomienie:
-    .venv/bin/python pobierz_budynki.py           # pobierz i zloz
-    .venv/bin/python pobierz_budynki.py --od-nowa # ignoruj cache stron
+    .venv/bin/python pobierz_budynki.py             # pobierz i zloz
+    .venv/bin/python pobierz_budynki.py --od-nowa   # ignoruj cache stron
+    .venv/bin/python pobierz_budynki.py --uzupelnij # tylko brakujacy skrawek
 """
 
 import argparse
@@ -58,6 +64,10 @@ LIMIT_CZASU = 300      # [s]; pierwsze zadanie potrafi isc ponad 100 s
 KATALOG = "budynki"
 KATALOG_STRON = os.path.join(KATALOG, "strony")
 WYNIK = os.path.join(KATALOG, "budynki.gpkg")
+WARSTWA_ZASIEGU = "zasieg"
+# Skrawki brakujacego zasiegu mniejsze od tego [m2] to szum na krawedziach
+# buforow, a nie teren do pobrania.
+MIN_SKRAWEK = 1.0
 
 # Pobranie z wrzesnia 2026 — ostatnie, w ktorym usluga podawala liczbe
 # kondygnacji dla powiatu myslenickiego (4 117 budynkow). W grudniu 2026
@@ -320,6 +330,25 @@ def uzupelnij_kondygnacje(budynki, sciezka=POPRZEDNIE_KONDYGNACJE):
   return budynki
 
 
+def braki_zasiegu(obszar, zasieg):
+  """Czesc obszaru poza zasiegiem, bez okruchow mniejszych niz MIN_SKRAWEK."""
+  braki = shapely.difference(obszar, zasieg)
+  czesci = [c for c in shapely.get_parts(braki) if shapely.area(c) >= MIN_SKRAWEK]
+  return shapely.union_all(czesci) if czesci else None
+
+
+def zapisz_zasieg(sciezka, zasieg, warstwa=WARSTWA_ZASIEGU):
+  gpd.GeoDataFrame(geometry=[zasieg], crs=consts.CRS_METRYCZNY).to_file(
+      sciezka, driver="GPKG", layer=warstwa, mode="w")
+
+
+def wczytaj_zasieg(sciezka, warstwa=WARSTWA_ZASIEGU):
+  """Zasieg zapisany przy poprzednim pobraniu (None, gdy go nie ma)."""
+  if not os.path.exists(sciezka) or warstwa not in gpd.list_layers(sciezka)["name"].values:
+    return None
+  return shapely.union_all(gpd.read_file(sciezka, layer=warstwa).geometry.values)
+
+
 def sprawdz_polozenie(budynki, obszar):
   """Kontrola kolejnosci osi — zla zamiana daje budynki gdzie indziej w Polsce."""
   if budynki.empty:
@@ -337,6 +366,8 @@ parser.add_argument("--od-nowa", action="store_true",
                     help="Pobierz wszystkie strony na nowo, ignorujac cache")
 parser.add_argument("--zostaw-strony", action="store_true",
                     help="Nie kasuj pobranych stron GML po zlozeniu wyniku")
+parser.add_argument("--uzupelnij", action="store_true",
+                    help="Pobierz tylko obszar poza warstwa zasiegu w {}".format(WYNIK))
 
 if __name__ == "__main__":
   args = parser.parse_args()
@@ -358,16 +389,42 @@ if __name__ == "__main__":
         "Prostokat odpytania jest {:.0f} razy wiekszy od korytarza — pewnie "
         "geometria spoza trasy w ktoryms sladzie. Granice: {}".format(
             stosunek, [round(v) for v in granice]))
-  razem = ile_obiektow(filtr_prostokata(granice))
-  print("  obiektow w prostokacie: {}\n".format(razem if razem else "nieznana liczba"))
-
-  pliki = pobierz_kafle(granice, obszar, od_nowa=args.od_nowa)
-  budynki = zloz(pliki, obszar)
-  sprawdz_polozenie(budynki, obszar)
-  budynki = uzupelnij_kondygnacje(budynki)
+  if args.uzupelnij:
+    zasieg = wczytaj_zasieg(WYNIK)
+    if zasieg is None:
+      raise SystemExit("{} nie ma warstwy {} — pobierz calosc bez --uzupelnij".format(
+          WYNIK, WARSTWA_ZASIEGU))
+    braki = braki_zasiegu(obszar, zasieg)
+    if braki is None:
+      print("  korytarz miesci sie w zasiegu {} — nic do pobrania".format(WYNIK))
+      sys.exit(0)
+    print("  poza zasiegiem: {:.2f} ha w {} kawalkach".format(
+        shapely.area(braki) / 1e4, len(shapely.get_parts(braki))))
+    obecne = gpd.read_file(WYNIK, layer="budynki")
+    pliki = pobierz_kafle(shapely.bounds(braki), braki, od_nowa=args.od_nowa)
+    nowe = (uzupelnij_kondygnacje(zloz(pliki, braki)) if pliki
+            else obecne.iloc[:0])
+    nowe = nowe.to_crs(obecne.crs)
+    # Budynek na granicy skrawka przychodzi drugi raz; zostaje stara wersja
+    # (ma juz kondygnacje), tak samo gdy ewidencja zmienila mu od tej pory obrys.
+    nowe = nowe[~nowe["ID_BUDYNKU"].isin(obecne["ID_BUDYNKU"].dropna())]
+    budynki = gpd.GeoDataFrame(pd.concat([obecne, nowe], ignore_index=True),
+                               crs=obecne.crs)
+    budynki = budynki.loc[~budynki.geometry.apply(lambda g: g.wkb).duplicated()]
+    print("  dopisane budynki: {}".format(len(budynki) - len(obecne)))
+    zasieg = shapely.union_all([zasieg, obszar])
+  else:
+    razem = ile_obiektow(filtr_prostokata(granice))
+    print("  obiektow w prostokacie: {}\n".format(razem if razem else "nieznana liczba"))
+    pliki = pobierz_kafle(granice, obszar, od_nowa=args.od_nowa)
+    budynki = zloz(pliki, obszar)
+    sprawdz_polozenie(budynki, obszar)
+    budynki = uzupelnij_kondygnacje(budynki)
+    zasieg = obszar
 
   os.makedirs(KATALOG, exist_ok=True)
-  budynki.to_file(WYNIK, driver="GPKG", layer="budynki")
+  budynki.to_file(WYNIK, driver="GPKG", layer="budynki", mode="w")
+  zapisz_zasieg(WYNIK, zasieg)
   print("\nZapisano {} ({} budynkow, {:.1f} MB)".format(
       WYNIK, len(budynki), os.path.getsize(WYNIK) / 1048576))
 

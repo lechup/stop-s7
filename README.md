@@ -73,68 +73,100 @@ Dane sprzed podziału na wydania (archiwa release'ów do
 rozpakowaniu do `stes-2025.11.03`; ręcznie robi to
 `.venv/bin/python wersje.py --przenies`.
 
-#### Wydanie 2026.12.11 — odczyt z arkuszy GDDKiA
+#### Wydanie 2026.12.11 — oś z SHP, tunele z profili, estakady z arkuszy
 
 11 grudnia 2026 GDDKiA przedstawiła trzy nowe warianty: **W9, W12 i W14**.
-Tym razem nie ma serwisu z warstwami, jak przy wydaniu 2025.11.03. Są tylko
-arkusze PDF „Warianty wyjściowe na mapie uwarunkowań społecznych” w skali
-1:10 000 oraz profile podłużne:
-<https://s7-krakow-myslenice-stes.gddkia.gov.pl/aktualizacja-do-11-12-2026/>.
-Każdy arkusz to jeden obraz rastrowy 150 dpi (1 piksel = 1,693 m) bez
-georeferencji. [odczytaj_arkusze.py](odczytaj_arkusze.py) robi z niego plik
-wariantu:
+Tym razem nie ma serwisu z warstwami, jak przy wydaniu 2025.11.03. Są trzy
+rodzaje materiałów i każdy niesie inną część wariantu
+(<https://s7-krakow-myslenice-stes.gddkia.gov.pl/aktualizacja-do-11-12-2026/>):
 
-1. **Nakłada arkusz na układ PL-1992.** Obrót, skalę i przesunięcie dobiera
-   tak, żeby granice gmin z PRG (`kontekst.gpkg`) pokryły się z granicami
-   narysowanymi na arkuszu. Najpierw zgrubnie, korelacją po kątach (około 5 min
-   na wariant), potem dokładnie. Wynik sprawdza niezależnie na projektowanej
-   S52, która też jest na arkuszu.
+| materiał | co z niego bierzemy |
+|---|---|
+| **pliki SHP** (zakładka „PLIKI SHP”, `Warianty-do-Fazy-2.zip`, 15.12.2026) | oś każdego wariantu: polilinia z Civil 3D w układzie PL-2000 strefa 7, bez tuneli, estakad i węzłów |
+| **profile podłużne** `Profil-W*_1/2.pdf` (wektorowe) | początek i koniec każdego tunelu w kilometrażu |
+| **arkusze 1:10 000** „Warianty wyjściowe na mapie uwarunkowań społecznych” | estakady (węższy pas) i sprawdzian osi |
+
+Kilometraż wzdłuż linii z SHP to kilometraż profili. Proste L=480,97 m,
+196,97 m i 267,97 m z profilu W9 leżą na SHP co do metra. Profil sięga tylko
+około 140 m dalej, za koniec SHP pod Myślenicami.
+
+[odczytaj_arkusze.py](odczytaj_arkusze.py) składa z tego plik wariantu:
+
+1. **Nakłada arkusz na układ PL-1992.** Arkusz to jeden obraz rastrowy
+   150 dpi (1 piksel = 1,693 m) bez georeferencji. Obrót, skalę i przesunięcie
+   skrypt dobiera tak, żeby granice gmin z PRG (`kontekst.gpkg`) pokryły się
+   z granicami narysowanymi na arkuszu. Najpierw zgrubnie, korelacją po kątach
+   (około 5 min na wariant), potem dokładnie. Wynik sprawdza niezależnie na
+   projektowanej S52, która też jest na arkuszu.
 2. **Odczytuje z kolorów pas i tunele.** Odcinki naziemne GDDKiA rysuje
    półprzezroczystym pasem szerokości **80 m (40 m od osi)**, a estakady
    węższym pasem w tym samym kolorze. Tunele są osią przerywaną, którą skrypt
-   składa z kresek. Przerwa między końcem pasu a pierwszą kreską tunelu
-   należy do tunelu.
-3. **Zapisuje plik wariantu** `warianty/stes-2026.12.11/wariant-W*.gpkg`
-   z warstwami `korytarz` (pas), `os`, `os_tunel` i `kilometraz_100m`.
-   Słupki kilometrażu rozkłada wzdłuż osi proporcjonalnie do długości
-   z profilu GDDKiA. Jakość odczytu trafia do `odczyt-arkuszy.json`
-   w tym samym katalogu.
+   składa z kresek. Z tego powstaje oś odczytana z arkusza, do porównania
+   z SHP.
+3. **Bierze oś z SHP i tunele z profilu.** Tunel jest w profilu zakreskowanym
+   pasem nad niweletą (ukośne kreski). Ich zasięg w poziomie, przeliczony
+   przez skalę niwelety, daje początek i koniec tunelu w kilometrażu.
+4. **Szuka estakad.** Co 10 m mierzy szerokość odczytanego pasa w poprzek osi
+   SHP. Pas naziemny wychodzi na 84 m (80 m i około 2 m rozmycia krawędzi
+   z każdej strony), a estakady na 44–46 m. Odcinek węższy niż 62 m na
+   długości co najmniej 50 m to estakada. Szerokość estakady to zmierzona
+   szerokość minus to samo rozmycie: wychodzi **40 m (20 m od osi)**.
+5. **Buduje pas i zapisuje plik wariantu**
+   `warianty/stes-2026.12.11/wariant-W*.gpkg` z warstwami `korytarz` (pas
+   80 m na odcinkach naziemnych i 40 m na estakadach, wzdłuż osi SHP), `os`,
+   `os_tunel` i `kilometraz_100m`. Warstwę `dzialki` dopisuje
+   `pobierz_dzialki.py`. Jakość nałożenia i odczytu trafia do
+   `odczyt-arkuszy.json` w tym samym katalogu.
 
 ```bash
-.venv/bin/python odczytaj_arkusze.py             # W9, W12, W14 z _pobrane/gddkia-2026.12.15/
+.venv/bin/python odczytaj_arkusze.py             # W9, W12, W14
 .venv/bin/python odczytaj_arkusze.py --wariant W12
-.venv/bin/python pobierz_dzialki.py --stes 2026.12.11   # działki EGiB do 500 m od pasa
+./uruchom.sh --stes 2026.12.11
+.venv/bin/python pobierz_budynki.py --uzupelnij  # budynki EGiB tylko z nowego skrawka
+.venv/bin/python pobierz_dzialki.py --stes 2026.12.11 --uzupelnij   # działki EGiB do 500 m
 ./uruchom.sh --stes 2026.12.11
 ```
+
+Arkusze i profile skrypt czyta z `_pobrane/gddkia-2026.12.15/`, a plik SHP
+z `_pobrane/gddkia-2026.12.19/`.
 
 Tabliczki z nazwą wariantu („W12”) mają ramkę w kolorze osi tunelu i bywają
 narysowane wprost na niej. Ramka ma 2–3 px grubości, a kreski tunelu 7–8 px,
 więc przed składaniem kresek maska linii przechodzi przez otwarcie kwadratem
 5 px. Bez tego oś W12 przy ul. Petrażyckiego szła po obrysie tabliczki
-i robiła schodek do 22 m w bok na około 200 m.
+i robiła schodek do 22 m w bok na około 200 m. W SHP osie W9 i W12 są do
+km 9,4 jedną linią.
 
-Kontrola odczytu:
+Kontrola wobec tabeli analizy wielokryterialnej GDDKiA (opis z 15.12.2026,
+kryteria FT-8, FT-10 i FT-11, suma odcinków A4–S52 i S52–Myślenice):
 
-| wariant | oś | wg profilu GDDKiA | tunele | wg GDDKiA | granice gmin ≤2 px (3,4 m) |
+| wariant | oś SHP | długość S7 wg GDDKiA | tunele z profilu | wg GDDKiA | estakady z arkusza | wg GDDKiA |
+|---|---|---|---|---|---|---|
+| W9 | 23,77 km | 23,93 km | 0,80–8,56 i 21,40–23,65 km: 10,02 km | 10,02 km | 7 odcinków, 2,26 km | 2,35 km |
+| W12 | 22,85 km | 23,00 km | 0,80–8,56 i 12,95–22,73 km: 17,54 km | 17,54 km | brak | 0 |
+| W14 | 22,99 km | 23,13 km | 5 tuneli: 14,26 km | 14,26 km | 4 odcinki, 1,72 km | 1,83 km |
+
+Estakady wychodzą o 0,1 km krótsze, bo próg szerokości ucina ich końce
+o kilkanaście metrów. Oś odczytana z arkusza (pierwsza wersja tego wydania,
+do 19.12.2026) odchylała się od osi SHP o 3,3 / 3,4 / 1,6 m (mediana), 8 / 11 /
+7 m (95% punktów) i najwyżej 23 m. Jej tunele były krótsze o 0,1–0,5 km.
+Arkusz pokrywa granice gmin z PRG w 94–96% punktów z dokładnością 2 px
+(3,4 m), więc nałożenie ma dokładność **około 5 m**.
+
+Drugi sprawdzian to budynki. Tabela GDDKiA podaje kolizje z budynkami
+mieszkalnymi (SP-1, do 40 m od osi), z innymi budynkami (SP-2) oraz budynki
+mieszkalne 40–100 m (SP-6) i 100–200 m od osi (SP-7). GDDKiA liczy je tylko od
+odcinków naziemnych. Te same miary policzone od osi SHP bez tuneli
+i budynków EGiB z 16.12.2026 (uzupełnionych 19.12.2026) dają (nasze / GDDKiA):
+
+| wariant | SP-1 | SP-2 | SP-6 | SP-7 | mieszkalne w pasie |
 |---|---|---|---|---|---|
-| W9 | 23,79 km | 23,91 km | 7,71 + 2,22 km | 7,7 + 2,3 km | 96,1% |
-| W12 | 22,86 km | 23,00 km | 7,70 + 9,74 km | 7,7 + 9,8 km | 94,1% |
-| W14 | 23,01 km | 23,13 km | 5 tuneli, 13,77 km | 5 tuneli, 14,3 km | 95,2% |
+| W9 | 62 / 60 | 52 / 51 | 127 / 126 | 345 / 342 | 55 |
+| W12 | 12 / 11 | 14 / 13 | 52 / 50 | 159 / 156 | 11 |
+| W14 | 47 / 47 | 34 / 34 | 71 / 71 | 197 / 196 | 43 |
 
-Położenie zgadza się z opisem GDDKiA także tam, gdzie dopasowanie go nie
-wymuszało. Pierwszy tunel W12 przechodzi pod gminą Mogilany od Libertowa po
-Chorowice, a drugi pod Jawornikiem. Pas W9 trafia na węzeł w Polance, a pas
-W14 na węzeł w Jaworniku. Dokładność nałożenia to **około 5 m**.
-
-Drugi sprawdzian to budynki mieszkalne. GDDKiA podaje przy każdym wariancie,
-ile ich jest do 40 m od osi. Ta sama miara policzona na odczytanej osi
-(odcinki na powierzchni, bez tuneli) i budynkach EGiB z 16.12.2026 daje:
-
-| wariant | do 40 m od osi | wg GDDKiA | w pasie |
-|---|---|---|---|
-| W9 | 60 | 60 | 55 |
-| W12 | 11 | 11 | 9 |
-| W14 | 46 | 47 | 43 |
+Nadwyżka o 1–3 budynki to najpewniej ewidencja z innego dnia. Z osią
+odczytaną z arkusza SP-6 wychodziło 136 i 80 zamiast 126 i 71 (W9, W14).
 
 **Liczby tego wydania nie są porównywalne z wydaniem 2025.11.03.** Tam
 korytarz to ślad złożony z linii jezdni i skarp, średnio 46–49 m szerokości.
@@ -153,24 +185,31 @@ budynki „do 40 m od osi”. Do tego:
 - **osuwiska z `kontekst.gpkg` sięgają tylko do szerokości 49,958°.** Odcinek
   Kliny–Sidzina nowych wariantów nie jest nimi pokryty.
 
-Wyniki (paczka PRG z 15.12.2026, EGiB z 16.12.2026):
+Wyniki (paczka PRG z 15.12.2026, EGiB z 16.12.2026 uzupełniona 19.12.2026;
+w nawiasach pierwsza wersja wydania, z osią odczytaną z arkusza):
 
 | wariant | adresy do rozbiórki | nad tunelem, poza rozbiórką | adresy ≤200 m | budynki mieszkalne w pasie |
 |---|---|---|---|---|
-| W9 | 53 | 54 | 1 094 | 55 |
-| W12 | 6 | 92 | 956 | 9 |
-| W14 | 44 | 52 | 893 | 43 |
+| W9 | 57 (53) | 54 (54) | 1 083 (1 094) | 55 (55) |
+| W12 | 11 (6) | 93 (92) | 949 (956) | 11 (9) |
+| W14 | 43 (44) | 58 (52) | 887 (893) | 43 (43) |
 
-Działki (EGiB z 16.12.2026; górne oszacowanie, bo pas jest szerszy od
-faktycznego zajęcia):
+Adresy do rozbiórki zmieniły się na krawędzi pasa: w Głogoczowie (W9, W12)
+oś odczytana z arkusza odchodziła od osi SHP o kilkanaście do 23 m, więc
+kilka domów, które były 1–7 m za pasem, jest w nim. Przy ul. 3 Maja
+w Myślenicach (W14) tunel z profilu zaczyna się wcześniej niż odczytany, więc
+trzy adresy przeszły z pasa do „nad tunelem”.
+
+Działki (EGiB z 16.12.2026 uzupełniona 19.12.2026; górne oszacowanie, bo pas
+jest szerszy od faktycznego zajęcia):
 
 | wariant | zajęte w pasie | w tym zabudowane | zajęte >50% | zajęte >90% | zajęte [ha] | nad tunelem, bez zajęcia |
 |---|---|---|---|---|---|---|
-| W9 | 736 | 145 | 294 | 151 | 106,7 | 425 |
-| W12 | 232 | 49 | 92 | 43 | 44,8 | 701 |
-| W14 | 456 | 91 | 217 | 132 | 67,7 | 559 |
+| W9 | 702 | 139 | 270 | 131 | 100,4 | 433 |
+| W12 | 225 | 51 | 81 | 36 | 41,8 | 709 |
+| W14 | 438 | 87 | 206 | 115 | 61,5 | 569 |
 
-Zajęte hektary prawie równają się polu pasa (107,2, 45,2 i 68,6 ha). Drogi,
+Zajęte hektary prawie równają się polu pasa (100,9, 42,4 i 62,9 ha). Drogi,
 rowy i potoki też są działkami, więc pas jest pokryty działkami niemal
 w całości.
 
@@ -935,6 +974,15 @@ policzonych wydań STEŚ**, razem z łącznicami węzłów, poszerzony o 200 m �
 dokładnie tyle, ile potrzeba do wypełnienia całej tabeli wyników każdego
 wydania. Jeden plik budynków na wszystkie wydania, żeby różnice między nimi
 wynikały ze zmiany trasy, a nie ze zmiany ewidencji.
+
+Plik ma obok warstwy `budynki` warstwę `zasieg`, czyli obszar, który
+pobranie objęło. Po zmianie trasy `pobierz_budynki.py --uzupelnij` pobiera
+tylko to, co z nowego korytarza wychodzi poza zasięg, i dopisuje budynki.
+Reszta zostaje z poprzedniego pobrania, więc liczby innych wydań się nie
+ruszają. Tak samo działa `pobierz_dzialki.py --uzupelnij` z zasięgiem
+w `warianty/stes-<data>/dzialki-zasieg.gpkg`. Przejście wydania 2026.12.11
+na oś z SHP (19.12.2026) dołożyło w ten sposób 9 budynków i 20 działek ze
+skrawków o łącznej powierzchni 5,4 i 6,7 ha.
 
 Łącznice doszły do zasięgu w grudniu 2026. Migawka z września brała sam
 korytarz, a odległości liczą się także od łącznic, więc w pasie 200 m od

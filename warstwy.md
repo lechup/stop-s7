@@ -37,18 +37,20 @@ Plik `warianty/stes-2025.11.03/wariant-X.gpkg`.
 ### Wydanie 2026.12.11 (W9, W12, W14)
 
 Plik `warianty/stes-2026.12.11/wariant-W*.gpkg` nie pochodzi z serwisu, tylko
-z odczytu arkuszy PDF GDDKiA 1:10 000 ([odczytaj_arkusze.py](odczytaj_arkusze.py),
-opis w README, w części „Wydanie 2026.12.11”).
+z trzech materiałów GDDKiA: osi z pliku SHP, profili podłużnych i arkuszy PDF
+1:10 000 ([odczytaj_arkusze.py](odczytaj_arkusze.py), opis w README, w części
+„Wydanie 2026.12.11”).
 
 | warstwa | rola |
 |---|---|
-| `korytarz` | **ślad gotowy** — pas 80 m (40 m od osi) i węższy pas estakad, tak jak narysowała je GDDKiA; zastępuje składanie śladu z `jezdnia`, `skarpy` i `estakady` |
-| `os` | oś trasy odczytana z arkusza (linia środkowa pasa i oś tuneli) |
-| `os_tunel` | odcinki tunelowe, razem z przerwą przy portalach |
-| `kilometraz_100m` | kilometraż co 100 m, rozłożony proporcjonalnie do długości z profilu GDDKiA |
-| `dzialki` | **miara** — działki ewidencyjne do 500 m od pasa, z EGiB ([pobierz_dzialki.py](pobierz_dzialki.py)), w tym samym układzie kolumn co w STEŚ; W9 11 200, W12 9 586, W14 9 389 |
+| `korytarz` | **ślad gotowy** — pas 80 m (40 m od osi) na odcinkach naziemnych i 40 m na estakadach, wzdłuż osi z SHP; kolumna `rodzaj`: `naziemny` albo `estakada`; zastępuje składanie śladu z `jezdnia`, `skarpy` i `estakady` |
+| `os` | oś trasy z pliku SHP GDDKiA (Warianty-do-Fazy-2.zip), cała, razem z tunelami |
+| `os_tunel` | odcinki tunelowe: kawałki osi SHP od początku do końca tunelu według profilu podłużnego |
+| `kilometraz_100m` | kilometraż co 100 m wzdłuż osi SHP; zgadza się z kilometrażem profili GDDKiA |
+| `dzialki` | **miara** — działki ewidencyjne do 500 m od pasa, z EGiB ([pobierz_dzialki.py](pobierz_dzialki.py)), w tym samym układzie kolumn co w STEŚ; W9 11 174, W12 9 569, W14 9 364 |
 
-Nie ma `uklad_wezlow` ani `estakady`. Węzły są na arkuszu tylko kółkiem.
+Nie ma `uklad_wezlow` ani `estakady` (estakady są w `korytarz`). Węzły są
+na arkuszu tylko kółkiem.
 Ewidencji arkusz nie niesie, więc działki dokłada `pobierz_dzialki.py`.
 Tam, gdzie zasięgi się pokrywają, nazwy obrębów, numery i powierzchnie
 zgadzają się z warstwą `dzialki` z wydania 2025.11.03 (5 259 tych samych
