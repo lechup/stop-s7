@@ -99,17 +99,18 @@ def tekst(wartosc):
 # PROMIEN_KONTEKSTU, zeby nie ciagnac na strone calego wojewodztwa.
 PROMIEN_KONTEKSTU = 500
 KONTEKST = {
-    "osuwiska": "osuwiska",
-    "ruchy_masowe": "ruchy masowe",
+    "osuwiska": "osuwisko",
+    "ruchy_masowe": "obszar zagrożony ruchami masowymi",
     "powodz": "tereny zalewowe",
     "chronione": "obszary chronione",
 }
 
-# Rodzaj obiektu siedzi w atrybucie "Layer" — to nazwa warstwy CAD-owej
-# z projektu. Pozostale atrybuty sa bezuzyteczne: "EntityHand" to uchwyt
-# obiektu w DXF-ie, a "Text" to nazwa wzoru kreskowania ("SOLID").
-# Rozroznienie ma znaczenie merytoryczne: osuwisko czynne pod planowana droga
-# to co innego niz nieczynne.
+# Rodzaj obiektu z materialow STES siedzi w atrybucie "Layer" — to nazwa
+# warstwy CAD-owej z projektu. Pozostale atrybuty sa bezuzyteczne:
+# "EntityHand" to uchwyt obiektu w DXF-ie, a "Text" to nazwa wzoru
+# kreskowania ("SOLID"). Osuwiska i tereny zagrozone z SOPO rodzaju nie maja.
+# Zrodlo warstw z SOPO podajemy na mapie (licencja CC BY 4.0 tego wymaga).
+ZRODLO_SOPO = "SOPO, PIG-PIB (CC BY 4.0)"
 # Miary terenowe do panelu. Czytamy je wprost z podsumowanie.csv, zeby mapa
 # nie mogla pokazac czegos innego niz raport — to ten sam wynik, nie drugie
 # liczenie.
@@ -118,9 +119,6 @@ MIARY_DO_PANELU = [
     ("zajęte [ha]", "zajęta powierzchnia", "ha"),
     ("łącznice [ha]", "łącznice węzłów poza śladem", "ha"),
     ("osuwiska [ha]", "osuwiska", "ha"),
-    ("osuwisko aktywne ciągle [ha]", "— aktywne ciągle", "ha"),
-    ("osuwisko aktywne okresowo [ha]", "— aktywne okresowo", "ha"),
-    ("osuwisko nieaktywne [ha]", "— nieaktywne", "ha"),
     ("ruchy masowe [ha]", "obszary zagrożone ruchami mas", "ha"),
     ("tereny zalewowe [ha]", "tereny zalewowe", "ha"),
     ("obszary chronione [ha]", "obszary chronione", "ha"),
@@ -210,7 +208,7 @@ def warstwy_kontekstowe(korytarz, wariant=None, postep=print):
   obiekty = []
   for warstwa, opis in KONTEKST.items():
     try:
-      gdf = gpd.read_file(functions.plik_kontekstu(), layer=warstwa)
+      gdf = gpd.read_file(functions.plik_warstwy_terenu(warstwa), layer=warstwa)
     except Exception:
       continue
     gdf = gdf.to_crs(consts.CRS_METRYCZNY)
@@ -254,6 +252,8 @@ def warstwy_kontekstowe(korytarz, wariant=None, postep=print):
           "gmina": nazwy_gmin[pozycja] or "",
           "km": kilometraze[pozycja] or "",
       }
+      if warstwa in consts.WARSTWY_SOPO:
+        obiekt["properties"]["zrodlo"] = ZRODLO_SOPO
     obiekty.extend(dane["features"])
     postep("    {:<18} {:>5} obiektow".format(warstwa, len(dane["features"])))
   return obiekty

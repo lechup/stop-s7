@@ -70,6 +70,12 @@ TOLERANCJA = 0.5
 # Uklad metryczny, w ktorym liczymy odleglosci i pola (PL-1992).
 CRS_METRYCZNY = 2180
 
+# Osuwiska i tereny zagrozone ruchami masowymi z SOPO PIG-PIB
+# (pobierz_osuwiska.py): jeden plik dla wszystkich wydan STES. Te warstwy
+# czytamy stad, a nie z kontekst.gpkg wydania.
+PLIK_OSUWISK = "osuwiska/osuwiska.gpkg"
+WARSTWY_SOPO = ("osuwiska", "ruchy_masowe")
+
 
 NAZWY_RODZAJOW = [
     ("OsuwiskaAktywneCiagle", "osuwisko aktywne ciągle"),

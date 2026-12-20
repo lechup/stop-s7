@@ -67,11 +67,11 @@ w sześciu kopiach kosztowałoby 255 MB nadmiaru.
 | `chronione` | 13 | **miara** — obszary chronione przyrodniczo |
 | `gminy` | 32 | granice gmin |
 | `obreby` | 686 | granice obrębów ewidencyjnych |
-| `osuwiska` | 3 | **miara** — obszary osuwiskowe |
+| `osuwiska` | 3 | obszary osuwiskowe z podziałem na aktywność; od 12.2026 miara bierze osuwiska z SOPO (`osuwiska/osuwiska.gpkg`, patrz README) |
 | `pomniki_przyrody` | 7616 | pomniki przyrody |
 | `powiaty` | 4 | granice powiatów |
 | `powodz` | 5 | **miara** — tereny zalewowe |
-| `ruchy_masowe` | 1 | **miara** — zagrożenie ruchami masowymi |
+| `ruchy_masowe` | 1 | zagrożenie ruchami masowymi; od 12.2026 miara bierze tereny zagrożone z SOPO |
 | `s52` | 20088 | przebieg S52 |
 
 ## Węzły: łącznice są kreską, nie powierzchnią

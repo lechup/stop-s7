@@ -205,7 +205,7 @@
       Sprawdzisz tu adres i działkę ewidencyjną, a obok zabudowy mapa pokazuje
       osuwiska, tereny zalewowe i obszary chronione na trasie. Dane: materiały
       konsultacji społecznych STEŚ, punkty adresowe PRG, obrysy budynków
-      i działki z EGiB.</p>
+      i działki z EGiB, osuwiska z SOPO (PIG-PIB, CC&nbsp;BY&nbsp;4.0).</p>
     </div>
 
     <div class="sekcja">
@@ -430,6 +430,14 @@ function opisWydania(id) {
 
 function daneWydania(plik) {
   return "dane/" + opisWydania(wydanieAktywne).katalog + "/" + plik;
+}
+
+// GitHub Pages kaze trzymac kazdy plik 10 minut (Cache-Control: max-age=600),
+// wiec zaraz po wdrozeniu przegladarka pokazywala stare trasy, dopoki ktos nie
+// wcisnal Ctrl+F5. "no-cache" nie wylacza pamieci podrecznej: przegladarka
+// pyta serwer o kazdy plik, a gdy sie nie zmienil, dostaje krotkie 304 bez tresci.
+function pobierzDane(adres) {
+  return fetch(adres, { cache: "no-cache" });
 }
 
 // Rodzaj budynku wg KŚT w EGiB (atrybut EGB_RodzajWgKST). Rozwijamy w popupie,
@@ -741,7 +749,7 @@ async function wczytajMiary() {
   const pokolenie = pokolenieWydania;
   let wynik;
   try {
-    const odpowiedz = await fetch(daneWydania("miary.json"));
+    const odpowiedz = await pobierzDane(daneWydania("miary.json"));
     wynik = await odpowiedz.json();
   } catch (blad) {
     wynik = { kolejnosc: [], przy_warstwie: {}, warianty: {},
@@ -766,7 +774,7 @@ function odswiezMiary() {
     if (!(kolumna in dane)) continue;
     const wartosc = dane[kolumna];
     const wiersz = document.createElement("tr");
-    // Rozbicie osuwisk wciete pod pozycja nadrzedna; zera przygaszone, ale
+    // Rozbicie (opis od „—”) wciete pod pozycja nadrzedna; zera przygaszone, ale
     // pokazane — to, ze wariant nie tyka obszaru chronionego, tez jest wynikiem.
     if (opis.startsWith("—")) wiersz.classList.add("wciecie");
     if (wartosc === 0) wiersz.classList.add("zero");
@@ -987,10 +995,10 @@ function opisObiektu(p) {
   if (BARWY_TERENU[p.warstwa]) {
     const grupa = NAZWY_WARSTW_TERENU[p.warstwa] || p.warstwa;
     const rodzaj = p.opis || grupa;
-    // Materiały nie dają tym obszarom ani nazw, ani identyfikatorów — atrybuty
-    // w źródle to nazwa warstwy CAD, uchwyt obiektu w DXF i słowo „SOLID”,
-    // a przy terenach zalewowych nie ma nawet tego. Gmina i kilometraż to
-    // jedyne konkrety, którymi da się taką plamę opisać.
+    // Źródła nie dają tym obszarom nazw — w materiałach STEŚ atrybuty to
+    // nazwa warstwy CAD, uchwyt obiektu w DXF i słowo „SOLID”, przy terenach
+    // zalewowych nie ma nawet tego, a SOPO podaje tylko numer w usłudze.
+    // Gmina i kilometraż to jedyne konkrety, którymi da się taką plamę opisać.
     const wiersze = ["<strong>" + rodzaj.charAt(0).toUpperCase() +
                      rodzaj.slice(1) + "</strong>"];
     // Nazwa warstwy tylko wtedy, gdy coś wnosi: przy „osuwisko aktywne ciągle”
@@ -1001,7 +1009,7 @@ function opisObiektu(p) {
                            " ha (fragment w promieniu 500 m od korytarza)");
     if (p.gmina) wiersze.push("gmina " + p.gmina);
     if (p.km) wiersze.push("przy km " + p.km + " wariantu " + wariantAktywny);
-    wiersze.push('<span class="uwaga">materiały STEŚ</span>');
+    wiersze.push('<span class="uwaga">' + (p.zrodlo || "materiały STEŚ") + "</span>");
     return wiersze.join("<br>");
   }
   const ulica = [p.NAZWA_ULC, p.NUMER_PORZ].filter(Boolean).join(" ");
@@ -1026,7 +1034,7 @@ async function pokazWariant(wariant) {
 
   const klucz = wydanieAktywne + "/" + wariant;
   if (!wczytane[klucz]) {
-    const odpowiedz = await fetch(daneWydania("wariant-" + wariant + ".geojson"));
+    const odpowiedz = await pobierzDane(daneWydania("wariant-" + wariant + ".geojson"));
     if (!odpowiedz.ok) { alert("Nie udało się wczytać danych wariantu " + wariant); return; }
     wczytane[klucz] = await odpowiedz.json();
   }
@@ -1103,7 +1111,7 @@ function odswiezOpis() {
 async function wczytajIndeks() {
   if (indeks) return indeks;
   if (!indeksWczytywany) {
-    indeksWczytywany = fetch("dane/adresy-index.json")
+    indeksWczytywany = pobierzDane("dane/adresy-index.json")
       .then(r => r.json()).then(d => { indeks = d; odswiezOpis(); return d; });
   }
   return indeksWczytywany;
@@ -1189,7 +1197,7 @@ let indeksDzialekWczytywany = null;
 async function wczytajIndeksDzialek() {
   if (indeksDzialek) return indeksDzialek;
   if (!indeksDzialekWczytywany) {
-    indeksDzialekWczytywany = fetch("dane/dzialki-index.json")
+    indeksDzialekWczytywany = pobierzDane("dane/dzialki-index.json")
       .then(r => r.json()).then(d => { indeksDzialek = d; return d; });
   }
   return indeksDzialekWczytywany;
@@ -1659,7 +1667,7 @@ async function wczytajDzialki(wariant) {
   licznik.textContent = " — wczytuję…";
   const numer = ostatniPokaz;
   try {
-    const odpowiedz = await fetch(daneWydania("wariant-" + wariant + "-dzialki.geojson"));
+    const odpowiedz = await pobierzDane(daneWydania("wariant-" + wariant + "-dzialki.geojson"));
     if (!odpowiedz.ok) throw new Error(odpowiedz.status);
     const dane = await odpowiedz.json();
     // W miedzyczasie pokazano inny wariant albo wydanie.
@@ -1782,7 +1790,7 @@ async function odtworzDzialke(teryt, zLinku) {
 
 async function start() {
   try {
-    const odpowiedz = await fetch("dane/wersje.json");
+    const odpowiedz = await pobierzDane("dane/wersje.json");
     if (!odpowiedz.ok) throw new Error(odpowiedz.status);
     SPIS_WYDAN = await odpowiedz.json();
   } catch (blad) {

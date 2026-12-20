@@ -271,19 +271,22 @@ można znaleźć wyszukiwarką — po identyfikatorze, po obrębie z numerem alb
 samym numerze — i zobaczyć, co robi z nią każdy z sześciu wariantów.</p>
 
 <h3>Czym podpisać osuwisko</h3>
-<p>Warstwy terenowe przychodzą z materiałów jako plamy bez nazw. Jedyny
+<p>Warstwy terenowe przychodzą jako plamy bez nazw. W materiałach STEŚ jedyny
 użyteczny atrybut to nazwa warstwy CAD, z której wynika <em>rodzaj</em>
-(osuwisko aktywne ciągle, obszar chronionego krajobrazu); pozostałe dwa to
-uchwyt obiektu w pliku DXF i słowo „SOLID”, czyli wzór kreskowania. Tereny
-zalewowe nie mają nawet tego. Nazw własnych, identyfikatorów z rejestru osuwisk
-SOPO ani scenariuszy powodziowych w tych danych nie ma i nie da się ich
-stamtąd odtworzyć.</p>
+(obszar chronionego krajobrazu, rezerwat); pozostałe dwa to uchwyt obiektu
+w pliku DXF i słowo „SOLID”, czyli wzór kreskowania. Tereny zalewowe nie mają
+nawet tego. Osuwiska i tereny zagrożone ruchami masowymi są z SOPO,
+Systemu Osłony Przeciwosuwiskowej PIG-PIB, wspólne dla obu wydań. Usługa,
+z której je pobieramy, nie podaje ani nazw, ani stopnia aktywności osuwiska.
+Z tych samych osuwisk GDDKiA liczy długość trasy w osuwiskach (kryterium
+FT-12): oś z pliku SHP daje 3,34 / 3,37 / 2,71&nbsp;km dla W9 / W12 / W14,
+a tabela GDDKiA 3,34 / 3,37 / 2,72&nbsp;km.</p>
 
 <p>Podpis składamy więc z tego, co da się wyliczyć: rodzaju, powierzchni
 fragmentu leżącego w promieniu 500 m od korytarza, <strong>gminy</strong>
 (z granic administracyjnych) i <strong>kilometrażu</strong> najbliższego słupka
 trasy. Ten ostatni jest najcenniejszy, bo to nim posługuje się dokumentacja
-— „osuwisko nieaktywne, km 22+900” da się wskazać w uwagach do konsultacji
+— „osuwisko, km 22+900” da się wskazać w uwagach do konsultacji
 tak, że projektant wie, o które miejsce chodzi.</p>
 
 <h2 id="mieszkania">3. Czego nie wiemy: liczba mieszkań<a class="kotwica" href="#mieszkania">#</a></h2>
@@ -352,12 +355,16 @@ rzędu 2%.</p>
       <td><a href="https://www.geoportal.gov.pl/pl/dane/ewidencja-gruntow-i-budynkow-egib/">EGiB</a>, GUGiK</td>
       <td>geometria z podstawowymi atrybutami bezpłatnie, do dowolnego wykorzystania</td></tr>
   <tr><td>przebiegi wariantów<br><span class="przypis">osie, skarpy, estakady,
-      tunele, działki, osuwiska, tereny zalewowe, obszary chronione</span></td>
+      tunele, działki, tereny zalewowe, obszary chronione</span></td>
       <td>materiały konsultacyjne <strong>STEŚ</strong>, po jednym serwisie na
       wariant — np. <a href="https://wariant-wa.s7-krakow-myslenice-stes.pl/">wariant A</a>.
       Każde wydanie liczone jest osobno, a mapa pozwala je przełączać;
       domyślnie pokazuje najnowsze</td>
       <td>materiały udostępnione publicznie na potrzeby konsultacji</td></tr>
+  <tr><td>osuwiska, tereny zagrożone ruchami masowymi</td>
+      <td><a href="https://inspire.pgi.gov.pl/ows/services/org.2.2cdb57ed-6490-4a04-af42-a030bb52cc2c_wfs?SERVICE=WFS&amp;Request=GetCapabilities">SOPO</a>,
+      Państwowy Instytut Geologiczny – PIB</td>
+      <td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
   <tr><td>podkład mapowy</td>
       <td><a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a></td>
       <td>ODbL</td></tr>

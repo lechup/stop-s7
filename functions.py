@@ -387,10 +387,19 @@ def plik_kontekstu():
   return os.path.join(wersje.katalog_danych(), "kontekst.gpkg")
 
 
-# Warstwy, dla ktorych podajemy rozbicie na rodzaje. Przy osuwiskach roznica
-# miedzy czynnym a nieczynnym jest kluczowa dla kosztu i ryzyka budowy, przy
-# obszarach chronionych — dla tego, czy droga w ogole moze tamtedy przejsc.
-WARSTWY_Z_RODZAJAMI = {"osuwiska": "osuwiska", "chronione": "obszary chronione"}
+def plik_warstwy_terenu(warstwa):
+  """Plik z warstwa terenowa. Osuwiska i tereny zagrozone ruchami masowymi
+  sa z SOPO PIG-PIB, jedne dla wszystkich wydan (pobierz_osuwiska.py);
+  reszta z kontekst.gpkg wydania."""
+  if warstwa in consts.WARSTWY_SOPO:
+    return consts.PLIK_OSUWISK
+  return plik_kontekstu()
+
+
+# Warstwy, dla ktorych podajemy rozbicie na rodzaje: przy obszarach
+# chronionych rodzaj decyduje, czy droga w ogole moze tamtedy przejsc.
+# Osuwiska z SOPO rodzaju nie maja — usluga INSPIRE nie podaje aktywnosci.
+WARSTWY_Z_RODZAJAMI = {"chronione": "obszary chronione"}
 
 def rodzaje_kontekstu(warstwa):
   """Obszary warstwy pogrupowane po rodzaju: {nazwa rodzaju: geometria}.
@@ -400,7 +409,7 @@ def rodzaje_kontekstu(warstwa):
   if warstwa not in _rodzaje:
     wynik = {}
     try:
-      gdf = gpd.read_file(plik_kontekstu(), layer=warstwa).to_crs(consts.CRS_METRYCZNY)
+      gdf = gpd.read_file(plik_warstwy_terenu(warstwa), layer=warstwa).to_crs(consts.CRS_METRYCZNY)
       gdf["geometry"] = shapely.make_valid(gdf.geometry.values)
       domyslna = WARSTWY_Z_RODZAJAMI.get(warstwa, warstwa)
       gdf["_rodzaj"] = [consts.nazwa_rodzaju(v, domyslna)
@@ -421,7 +430,7 @@ def wczytaj_kontekst(warstwa):
   _kontekst = wersje.podreczna("kontekst")
   if warstwa not in _kontekst:
     try:
-      gdf = gpd.read_file(plik_kontekstu(), layer=warstwa).to_crs(consts.CRS_METRYCZNY)
+      gdf = gpd.read_file(plik_warstwy_terenu(warstwa), layer=warstwa).to_crs(consts.CRS_METRYCZNY)
       _kontekst[warstwa] = shapely.union_all(shapely.make_valid(gdf.geometry.values))
     except Exception:
       _kontekst[warstwa] = None
@@ -905,6 +914,7 @@ def przelicz_miary(warianty=None, postep=print):
 
   tabela = pd.read_csv(sciezka).set_index("wariant")
   policzone = 0
+  nowe_kolumny = set()
   for wariant in (warianty or wersje.warianty()):
     warstwy = warstwy_z_pliku(wariant)
     if warstwy is None:
@@ -916,6 +926,7 @@ def przelicz_miary(warianty=None, postep=print):
 
     miary = miary_terenu(wariant, warstwy)
     miary.update(miary_lacznic(wariant, warstwy["korytarz"], warstwy["lacznice"]))
+    nowe_kolumny.update(miary)
     for kolumna, wartosc in miary.items():
       if kolumna not in tabela.columns:
         tabela[kolumna] = pd.NA
@@ -935,6 +946,11 @@ def przelicz_miary(warianty=None, postep=print):
 
   if not policzone:
     return None
+  # Kolumny hektarow, ktorych miary juz nie licza (np. rozbicie osuwisk na
+  # aktywnosc, odkad osuwiska sa z SOPO), wylatuja — inaczej zostalyby
+  # w podsumowaniu ze stara wartoscia. Wszystkie "[ha]" pochodza z miar.
+  tabela = tabela.drop(columns=[k for k in tabela.columns
+                                if k.endswith(" [ha]") and k not in nowe_kolumny])
   tabela = tabela.reset_index()
   for kolumna in tabela.columns:
     if kolumna.startswith(BUDYNKI) or kolumna.startswith("działki"):

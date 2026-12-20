@@ -8,7 +8,7 @@ wydania materiałów STEŚ.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-python3 pobierz_dane.py      # dane wejściowe (54 MB, po rozpakowaniu 790 MB)
+python3 pobierz_dane.py      # dane wejściowe (109 MB, po rozpakowaniu ok. 840 MB)
 ./uruchom.sh                 # policz wszystkie warianty
 ```
 
@@ -182,8 +182,10 @@ budynki „do 40 m od osi”. Do tego:
   `ms:dzialki`) do 500 m od pasa. Zajęta jest działka, którą tnie pas 80 m
   odcinków naziemnych; nad tunelem działka zajęta nie jest. Pas jest szerszy
   od faktycznego zajęcia, więc liczby działek i udziały to górne oszacowanie,
-- **osuwiska z `kontekst.gpkg` sięgają tylko do szerokości 49,958°.** Odcinek
-  Kliny–Sidzina nowych wariantów nie jest nimi pokryty.
+- **osuwiska są z SOPO (PIG-PIB)**, wspólne dla obu wydań (sekcja
+  [Osuwiska (SOPO)](#osuwiska-sopo)). Oś z SHP przechodzi przez nie na
+  długości 3,34 / 3,37 / 2,71 km (W9 / W12 / W14), a GDDKiA podaje w tabeli
+  (kryterium FT-12) 3,34 / 3,37 / 2,72 km.
 
 Wyniki (paczka PRG z 15.12.2026, EGiB z 16.12.2026 uzupełniona 19.12.2026;
 w nawiasach pierwsza wersja wydania, z osią odczytaną z arkusza):
@@ -558,19 +560,18 @@ wprost do hektarów; ile jej przypada, mówi osobna kolumna `łącznice [ha]`:
 | `działki zajęte >90%` | działki zajęte niemal w całości |
 | `działki w śladzie`, `działki nad tunelem`, `działki w łącznicach` | ta sama trójka kategorii, co przy adresach i budynkach; ich suma to `działki` |
 | `działki 0-20 m` … `działki 50-200 m`, `działki ≤20 m` … | działki, które droga omija, ale przechodzi obok — licząc od najbliższego punktu działki |
-| `osuwiska [ha]` | ile korytarza przechodzi przez obszary osuwiskowe |
-| `osuwisko aktywne ciągle [ha]` | z tego osuwiska czynne bez przerwy |
-| `osuwisko aktywne okresowo [ha]` | czynne okresowo |
-| `osuwisko nieaktywne [ha]` | nieczynne |
-| `ruchy masowe [ha]` | obszary zagrożone ruchami masowymi ziemi |
+| `osuwiska [ha]` | ile korytarza przechodzi przez osuwiska z SOPO |
+| `ruchy masowe [ha]` | tereny zagrożone ruchami masowymi ziemi z SOPO |
 | `tereny zalewowe [ha]` | tereny zagrożone powodzią |
 | `obszary chronione [ha]` | obszary chronione przyrodniczo, łącznie |
 | `park narodowy [ha]` i dalsze | rozbicie na dziesięć kategorii ochrony |
 
-Osuwiska rozbite są na **czynne i nieczynne**, bo różnica jest kluczowa dla
-kosztu i ryzyka budowy — osuwisko aktywne pod planowaną drogą to zupełnie inny
-problem inżynieryjny niż ustabilizowane. Obszary chronione rozbite są na
-dziesięć kategorii ochrony. Zera też zapisujemy: informacja, że **żaden wariant
+Osuwisk nie dzielimy na czynne i nieczynne, choć dla kosztu i ryzyka budowy
+różnica jest kluczowa. SOPO podaje aktywność tylko w kartach osuwisk, a nie
+w usłudze, z której je pobieramy. Do grudnia 2026 osuwiska były z rysunków
+STEŚ z podziałem na aktywność, ale tamte sięgały tylko do szerokości 49,958°
+i pod trasami z grudnia 2026 prawie ich nie było. Obszary chronione rozbite
+są na dziesięć kategorii ochrony. Zera też zapisujemy: informacja, że **żaden wariant
 nie tyka parku narodowego, rezerwatu ani obszaru Natura 2000**, jest sama
 w sobie wynikiem i lepiej, żeby wynikała z tabeli niż z niczyjego zapewnienia.
 
@@ -593,7 +594,9 @@ działki dotyka właściciela także wtedy, gdy nie stoi na niej dom. Osuwiska
 i tereny zalewowe to z kolei argument inżynieryjny i kosztowy, a nie
 mieszkaniowy — mówią, przez co droga ma przejść, a nie co zburzy.
 
-Warstwy pochodzą z materiałów STEŚ. Działki są własne dla każdego wariantu
+Warstwy pochodzą z materiałów STEŚ, poza osuwiskami i terenami zagrożonymi
+ruchami masowymi, które są z SOPO (`osuwiska/osuwiska.gpkg`, jeden plik dla
+wszystkich wydań). Działki są własne dla każdego wariantu
 (przycięte do jego obszaru), pozostałe są wspólne i leżą w `kontekst.gpkg` wydania
 — są bajt w bajt identyczne we wszystkich wariantach, więc sześć kopii
 kosztowałoby 255 MB nadmiaru.
@@ -666,19 +669,18 @@ liczy) oraz cztery warstwy terenowe przycięte do 500 m od korytarza: **osuwiska
 **obszary zagrożone ruchami mas**, **tereny zalewowe** i **obszary chronione**,
 każda z osobnym przełącznikiem.
 
-Obszary są podpisane rodzajem, bo rozróżnienie ma znaczenie merytoryczne:
-osuwisko **aktywne ciągle** pod planowaną drogą to co innego niż nieaktywne,
-a obszary chronione dzielą się na parki narodowe, rezerwaty, dwa typy Natury
-2000 i kilka dalszych kategorii. Rodzaj siedzi w atrybucie `Layer` materiałów
+Obszary chronione są podpisane rodzajem, bo rozróżnienie ma znaczenie
+merytoryczne: dzielą się na parki narodowe, rezerwaty, dwa typy Natury 2000
+i kilka dalszych kategorii. Rodzaj siedzi w atrybucie `Layer` materiałów
 źródłowych — i to **jedyna** informacja, jaką one niosą: pozostałe atrybuty to
 `EntityHand` (uchwyt obiektu w DXF-ie) i `Text` („SOLID", czyli wzór
-kreskowania), a tereny zalewowe nie mają nawet tego. Nazw własnych,
-identyfikatorów SOPO ani scenariuszy powodziowych w tych danych nie ma.
+kreskowania), a tereny zalewowe nie mają nawet tego. Osuwiska i tereny
+zagrożone z SOPO mają tylko numer w usłudze, bez nazw i bez aktywności.
 
 Dlatego podpis uzupełniamy tym, co da się wyliczyć: **powierzchnią** fragmentu
 w promieniu 500 m, **gminą** (z granic administracyjnych w `kontekst.gpkg`)
 i **kilometrażem** najbliższego słupka trasy. Kilometraż jest tu najcenniejszy —
-to nim posługuje się dokumentacja, więc „osuwisko nieaktywne, km 22+900" da się
+to nim posługuje się dokumentacja, więc „osuwisko, km 22+900" da się
 wskazać w uwagach do konsultacji. Podpis pokazuje dymek po kliknięciu
 w obszar. Wcześniej obszary od 2 ha miały podpis stały, ale przy kilkudziesięciu
 plamach na wariant zasłaniał on mapę, zwłaszcza na telefonie.
@@ -758,8 +760,8 @@ w motywie ciemnym odwracamy je filtrem CSS — zamiast dokładać drugiego dosta
 kafelków i kolejną politykę użytkowania.
 
 Sekcja **„Korytarz przechodzi przez"** podaje miary terenowe dla całego
-korytarza: liczbę działek, zajętą powierzchnię, osuwiska w rozbiciu na stopnie
-aktywności, tereny zalewowe i obszary chronione. Te same liczby stoją przy
+korytarza: liczbę działek, zajętą powierzchnię, osuwiska i tereny zagrożone
+ruchami masowymi, tereny zalewowe i obszary chronione. Te same liczby stoją przy
 przełącznikach odpowiednich warstw. Pochodzą **wprost z `podsumowanie.csv`**,
 więc mapa nie może pokazać czegoś innego niż raport — to ten sam wynik, a nie
 drugie liczenie.
@@ -921,16 +923,17 @@ ktoś, kto znalazł swoją działkę, nie miał czego wysłać sąsiadowi. Przed
 
 ## Dane wejściowe
 
-Katalogi `warianty/`, `wojewodztwa-adresy/` i `budynki/` nie są trzymane
-w repozytorium — po rozpakowaniu zajmują ok. 800 MB. Leżą jako assety release'a
+Katalogi `warianty/`, `wojewodztwa-adresy/`, `budynki/` i `osuwiska/` nie są trzymane
+w repozytorium — po rozpakowaniu zajmują ok. 840 MB. Leżą jako assety release'a
 na GitHubie i pobiera je `pobierz_dane.py`:
 
 | katalog | zawartość | archiwum |
 |---|---|---|
-| `warianty/stes-2026.12.11/` | warianty W9, W12, W14 odczytane z arkuszy GDDKiA | `warianty-stes-2026.12.11.tar.gz` (15 MB) |
+| `warianty/stes-2026.12.11/` | warianty W9, W12, W14 (oś z SHP GDDKiA, tunele z profili, estakady z arkuszy) z działkami EGiB | `warianty-stes-2026.12.11.tar.gz` (20 MB) |
 | `warianty/stes-2025.11.03/` | warianty A–F z materiałów STEŚ | `warianty-stes-2025.11.03.tar.gz` (37 MB) |
 | `wojewodztwa-adresy/` | punkty adresowe PRG dla małopolski | `wojewodztwa-adresy.tar.gz` (44 MB) |
-| `budynki/` | obrysy budynków EGiB przy korytarzu | `budynki.tar.gz` (1,6 MB) |
+| `budynki/` | obrysy budynków EGiB przy korytarzu | `budynki.tar.gz` (1,8 MB) |
+| `osuwiska/` | osuwiska i tereny zagrożone ruchami masowymi z SOPO | `osuwiska.tar.gz` (0,9 MB) |
 
 Przydatne opcje:
 
@@ -1040,6 +1043,46 @@ zbiorcza przepuszcza dalej. Skrypt odsiewa powtórzenia po geometrii, bo
 `ID_BUDYNKU` i `gml_id` bywają dosłownie `None` i na klucz się nie nadają.
 Żaden budynek tej gminy nie leży w korytarzu, więc wyników to nie dotyka.
 
+### Osuwiska (SOPO)
+
+Osuwiska i tereny zagrożone ruchami masowymi pochodzą z **Systemu Osłony
+Przeciwosuwiskowej (SOPO)** Państwowego Instytutu Geologicznego – PIB,
+z usługi INSPIRE „Zagrożenia geologiczne” (licencja
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)):
+
+<https://inspire.pgi.gov.pl/ows/services/org.2.2cdb57ed-6490-4a04-af42-a030bb52cc2c_wfs>
+
+Pobiera je [pobierz_osuwiska.py](pobierz_osuwiska.py) dla korytarzy
+wszystkich wariantów obu wydań poszerzonych o 500 m (tyle mapa pokazuje wokół
+drogi). Warstwa `nz-core:ObservedEvent` to osuwiska. `nz-core:HazardArea`
+powtarza je z tą samą geometrią (numery `o…`) i dokłada tereny zagrożone
+ruchami masowymi (numery `t…`). Serwer oddaje najwyżej 1000 obiektów na
+zapytanie, więc skrypt dzieli prostokąt na cztery, dopóki tyle przychodzi.
+Wynik to `osuwiska/osuwiska.gpkg`: 996 osuwisk (1 747 ha) i 51 terenów
+zagrożonych (595 ha), stan z 20.12.2026.
+
+GDDKiA liczy długość trasy w osuwiskach (kryterium FT-12 analizy
+wielokryterialnej z grudnia 2026) z tych samych osuwisk: oś z pliku SHP daje
+3,34 / 3,37 / 2,71 km dla W9 / W12 / W14 wobec 3,34 / 3,37 / 2,72 km
+w tabeli. Usługa nie podaje stopnia aktywności osuwisk, więc raport go nie ma.
+
+Tereny zagrożone z SOPO pokrywają się z warstwą `ruchy_masowe` z rysunków
+STEŚ 2025 pod trasami z 2026 i w wariantach B, C, D co do 0,1 ha, więc STEŚ
+najpewniej wziął je z SOPO. W A, E i F różnice to 1,2–1,7 ha w obie strony
+(A 5,3 → 4,1, E 2,9 → 4,5, F 7,4 → 5,7 ha); rysunki nie mówią, z której
+wersji SOPO pochodzą.
+Osuwiska z rysunków STEŚ to inny zbiór: miał podział na aktywność, ale sięgał
+tylko do szerokości 49,958°. Zmiana źródła podniosła hektary osuwisk
+w wydaniu 2025.11.03 (A 12,5 → 18,5, B 7,6 → 11,5, C 10,4 → 13,3, D 11,3 →
+16,6, E 15,5 → 22,9, F 18,9 → 22,7 ha) i w 2026.12.11 (W9 i W12 15,0 → 20,2,
+W14 9,8 → 16,1 ha).
+
+```bash
+.venv/bin/python pobierz_osuwiska.py
+./uruchom.sh --stes 2025.11.03 --tylko-miary
+./uruchom.sh --stes 2026.12.11 --tylko-miary
+```
+
 ### Rozpoznawanie pliku adresowego
 
 Skrypt nie polega na nazwie pliku, tylko szuka pod `wojewodztwa-adresy/`
@@ -1125,6 +1168,9 @@ w sekcji [Obrysy budynków (EGiB)](#obrysy-budynków-egib) wyżej:
 
 <https://mapy.geoportal.gov.pl/wss/service/PZGIK/EGIB/WFS/UslugaZbiorcza>
 
+Osuwiska i tereny zagrożone ruchami masowymi pochodzą z **SOPO, PIG-PIB**
+(CC BY 4.0), szczegóły w sekcji [Osuwiska (SOPO)](#osuwiska-sopo).
+
 Przebiegi wariantów pochodzą z **materiałów konsultacyjnych STEŚ** (studium
 techniczno-ekonomiczno-środowiskowe), wystawionych jako mapy przeglądowe —
 po jednym serwisie na wariant:
@@ -1141,7 +1187,7 @@ po jednym serwisie na wariant:
 Wydanie z **3 listopada 2025**, potwierdzone nagłówkiem `Last-Modified` serwisu.
 Strony to eksporty qgis2web, w których każda warstwa jest plikiem JS z GeoJSON-em;
 pobiera je [pobierz_warianty.py](pobierz_warianty.py). Stamtąd pochodzą nie tylko
-osie i skarpy, ale też działki ewidencyjne, osuwiska, tereny zalewowe i obszary
+osie i skarpy, ale też działki ewidencyjne, tereny zalewowe i obszary
 chronione. Pełny inwentarz: [warstwy.md](warstwy.md).
 
 **OpenStreetMap** służy do dwóch rzeczy: jest podkładem mapowym strony
@@ -1221,6 +1267,7 @@ i rocznik danych, bo PRG aktualizowany jest na bieżąco.
 - [pobierz_dane.py](pobierz_dane.py) — pobieranie danych wejściowych
 - [pobierz_budynki.py](pobierz_budynki.py) — pobieranie obrysów budynków z EGiB
 - [pobierz_dzialki.py](pobierz_dzialki.py) — działki z EGiB dla wydania bez działek w materiałach (2026.12.11)
+- [pobierz_osuwiska.py](pobierz_osuwiska.py) — osuwiska i tereny zagrożone ruchami masowymi z SOPO (PIG-PIB)
 - [pobierz_prg.py](pobierz_prg.py) — odświeżanie punktów adresowych PRG
 - [odczytaj_arkusze.py](odczytaj_arkusze.py) — warianty wydania 2026.12.11 z arkuszy PDF GDDKiA 1:10 000
 - [eksport_web.py](eksport_web.py) — dane dla mapy online

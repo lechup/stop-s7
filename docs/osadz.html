@@ -365,7 +365,8 @@ function odswiezWarianty() {
 
 pola.wydanie.addEventListener("input", () => { odswiezWarianty(); odswiez(); });
 
-fetch("dane/wersje.json").then(r => r.json()).then(spis => {
+// "no-cache": spis wydan ma byc swiezy zaraz po wdrozeniu (patrz index.html).
+fetch("dane/wersje.json", { cache: "no-cache" }).then(r => r.json()).then(spis => {
   spisWydan = spis;
   for (const w of spis.wersje) {
     const opcja = document.createElement("option");

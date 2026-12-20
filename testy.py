@@ -439,6 +439,47 @@ def test_json_bez_nan():
           os.path.basename(sciezka), zakazane)
 
 
+def test_strona_sprawdza_swiezosc_danych():
+  """Kazde pobranie danych na stronie idzie z cache: "no-cache".
+
+  GitHub Pages kaze trzymac pliki 10 minut (max-age=600); bez tego zaraz po
+  wdrozeniu strona pokazywala stare trasy, dopoki ktos nie wcisnal Ctrl+F5."""
+  for plik in ("docs/index.html", "docs/osadz.html"):
+    with open(plik, encoding="utf-8") as f:
+      tresc = f.read()
+    for wywolanie in re.finditer(r"fetch\(([^)]*)\)", tresc):
+      assert 'cache: "no-cache"' in wywolanie.group(1), (
+          "{}: {} bez no-cache".format(plik, wywolanie.group(0)))
+
+
+def test_osuwiska_sopo_obejmuja_korytarze():
+  """Osuwiska z SOPO pobrano dla wszystkich korytarzy z zapasem mapy.
+
+  Plik jest wspolny dla wydan i nie odswieza sie sam: po zmianie tras trzeba
+  uruchomic pobierz_osuwiska.py, inaczej przy nowym kawalku trasy osuwisk
+  po prostu by nie bylo."""
+  import geopandas as gpd
+  import shapely
+  import consts
+  import eksport_web
+  import pobierz_osuwiska
+  assert pobierz_osuwiska.PROMIEN >= eksport_web.PROMIEN_KONTEKSTU, (
+      "osuwiska pobierane na {} m, a mapa pokazuje {} m".format(
+          pobierz_osuwiska.PROMIEN, eksport_web.PROMIEN_KONTEKSTU))
+  if not os.path.exists(consts.PLIK_OSUWISK):
+    raise Pominiete("brak {} — uruchom pobierz_osuwiska.py".format(consts.PLIK_OSUWISK))
+  zasieg = shapely.union_all(gpd.read_file(
+      consts.PLIK_OSUWISK, layer=pobierz_osuwiska.WARSTWA_ZASIEGU).geometry.values)
+  # Zasieg to bufor 200 m, a na nim 300 m; luki obu buforow sa przyblizone
+  # odcinkami, wiec na samym skraju odchodzi od bufora 500 m o 2-3 m.
+  luz = 5
+  for sciezka in sorted(glob.glob("raporty/stes-*/wariant-*-slad.gpkg")):
+    korytarz = shapely.union_all(gpd.read_file(sciezka, layer="korytarz").geometry.values)
+    poza = shapely.area(shapely.difference(
+        shapely.buffer(korytarz, eksport_web.PROMIEN_KONTEKSTU - luz), zasieg))
+    assert poza < 1, "{}: {:.0f} m2 poza zasiegiem osuwisk".format(sciezka, poza)
+
+
 def test_warianty_z_shp_zgodne_z_tabela_gddkia():
   """Tunele z profili i estakady z arkuszy wydania 2026.12.11 maja dlugosci
   z tabeli analizy wielokryterialnej GDDKiA (FT-10 i FT-11, suma odcinkow
